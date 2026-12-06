@@ -1,0 +1,2 @@
+# Jarves
+Ovozli boshqaruv
