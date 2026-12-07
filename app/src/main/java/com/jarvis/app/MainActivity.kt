@@ -14,7 +14,6 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -32,43 +31,48 @@ class MainActivity : AppCompatActivity() {
         info.textSize = 18f
         layout.addView(info)
 
-        val micButton = Button(this)
-        micButton.text = "1. Mikrofon ruxsati"
-        micButton.setOnClickListener {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS),
-                1
-            )
-        }
-        layout.addView(micButton)
-
-        val accButton = Button(this)
-        accButton.text = "2. Maxsus imkoniyatlar"
-        accButton.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        layout.addView(accButton)
-
-        val startButton = Button(this)
-        startButton.text = "3. Jarvis'ni ishga tushirish"
-        startButton.setOnClickListener {
-            val granted = ContextCompat.checkSelfPermission(
-                this, Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-            if (granted) {
-                val intent = Intent(this, ListenService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(intent)
-                } else {
-                    startService(intent)
+        try {
+            val micButton = Button(this)
+            micButton.text = "1. Mikrofon ruxsati"
+            micButton.setOnClickListener {
+                val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    perms.add(Manifest.permission.POST_NOTIFICATIONS)
                 }
-                info.text = "Jarvis ishlayapti. 'Jarvis' deb ayting."
-            } else {
-                info.text = "Avval mikrofon ruxsatini bering."
+                ActivityCompat.requestPermissions(this, perms.toTypedArray(), 1)
             }
+            layout.addView(micButton)
+
+            val accButton = Button(this)
+            accButton.text = "2. Maxsus imkoniyatlar"
+            accButton.setOnClickListener {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            layout.addView(accButton)
+
+            val startButton = Button(this)
+            startButton.text = "3. Jarvis'ni ishga tushirish"
+            startButton.setOnClickListener {
+                val granted = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    val intent = Intent(this, ListenService::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(intent)
+                    } else {
+                        startService(intent)
+                    }
+                    info.text = "Jarvis ishlayapti. 'Jarvis' deb ayting."
+                } else {
+                    info.text = "Avval mikrofon ruxsatini bering."
+                }
+            }
+            layout.addView(startButton)
+        } catch (e: Throwable) {
+            info.text = "Xato: ${e.javaClass.simpleName}: ${e.message}"
         }
-        layout.addView(startButton)
 
         setContentView(layout)
     }
