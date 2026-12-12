@@ -4,12 +4,12 @@ plugins {
 }
 
 android {
-    namespace 'com.jarves.app'
+    namespace 'com.jarvis.app'
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.jarves.app"
-        minSdk 24
+        applicationId "com.jarvis.app"
+        minSdk 26
         targetSdk 34
         versionCode 1
         versionName "1.0"
