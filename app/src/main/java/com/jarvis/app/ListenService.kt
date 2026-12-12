@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -23,51 +24,106 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private val handler = Handler(Looper.getMainLooper())
     private var waitingForCommand = false
+    private var lang = "uz-UZ"
+    private val channelId = "jarvis_channel"
+    private val wake = listOf("jarvis", "jarvi", "xarvis", "harvis", "yarvis", "jarves")
+    private val streams = listOf(
+        AudioManager.STREAM_MUSIC,
+        AudioManager.STREAM_NOTIFICATION,
+        AudioManager.STREAM_SYSTEM
+    )
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        startAsForeground()
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(
+            NotificationChannel(channelId, "Jarvis", NotificationManager.IMPORTANCE_LOW)
+        )
+        val n = buildNotification("Jarvis ishga tushmoqda")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } else {
+            startForeground(1, n)
+        }
         tts = TextToSpeech(this, this)
     }
 
     override fun onInit(status: Int) {
-        tts?.language = Locale("uz")
+        val r = tts?.setLanguage(Locale("uz"))
+        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+            tts?.setLanguage(Locale("ru"))
+        }
         startListening()
     }
 
-    private fun startAsForeground() {
-        val channelId = "jarvis_channel"
-        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(channelId, "Jarvis", NotificationManager.IMPORTANCE_LOW)
-            )
+    private fun muteBeep() {
+        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        for (s in streams) {
+            try { audio.adjustStreamVolume(s, AudioManager.ADJUST_MUTE, 0) } catch (e: Exception) {}
         }
-        val notification = Notification.Builder(this, channelId)
-            .setContentTitle("Jarvis tinglayapti")
+    }
+
+    private fun unmuteBeep() {
+        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        for (s in streams) {
+            try { audio.adjustStreamVolume(s, AudioManager.ADJUST_UNMUTE, 0) } catch (e: Exception) {}
+        }
+    }
+
+    private fun buildNotification(text: String): Notification {
+        return Notification.Builder(this, channelId)
+            .setContentTitle("Jarvis")
+            .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else {
-            startForeground(1, notification)
-        }
+    }
+
+    private fun status(text: String) {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(1, buildNotification(text))
+    }
+
+    private fun latin(s: String): String {
+        val m = mapOf(
+            'а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d", 'е' to "e",
+            'ё' to "yo", 'ж' to "j", 'з' to "z", 'и' to "i", 'й' to "y", 'к' to "k",
+            'л' to "l", 'м' to "m", 'н' to "n", 'о' to "o", 'п' to "p", 'р' to "r",
+            'с' to "s", 'т' to "t", 'у' to "u", 'ф' to "f", 'х' to "x", 'ц' to "ts",
+            'ч' to "ch", 'ш' to "sh", 'ъ' to "'", 'ы' to "i", 'ь' to "", 'э' to "e",
+            'ю' to "yu", 'я' to "ya", 'ў' to "o'", 'қ' to "q", 'ғ' to "g'", 'ҳ' to "h"
+        )
+        val sb = StringBuilder()
+        for (c in s.lowercase(Locale.ROOT)) sb.append(m[c] ?: c.toString())
+        return sb.toString()
     }
 
     private fun startListening() {
         handler.post {
+            if (tts?.isSpeaking == true) {
+                restart(500)
+                return@post
+            }
             recognizer?.destroy()
             recognizer = SpeechRecognizer.createSpeechRecognizer(this)
             recognizer?.setRecognitionListener(object : RecognitionListener {
                 override fun onResults(results: Bundle?) {
                     val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val text = list?.firstOrNull()?.lowercase(Locale.ROOT) ?: ""
-                    handleText(text)
-                    restart()
+                    val raw = list?.firstOrNull() ?: ""
+                    if (raw.isNotEmpty()) {
+                        status("Eshitdim: " + raw)
+                        handleText(latin(raw))
+                    }
+                    restart(500)
                 }
-                override fun onError(error: Int) { restart() }
+                override fun onError(error: Int) {
+                    if (error == 12 || error == 13) lang = "ru-RU"
+                    if (error != 7 && error != 6) {
+                        status("Xato kodi: " + error + " (til: " + lang + ")")
+                    }
+                    restart(1000)
+                }
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
@@ -78,25 +134,26 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             })
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uz-UZ")
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+            muteBeep()
             recognizer?.startListening(intent)
         }
     }
 
-    private fun restart() {
-        handler.postDelayed({ startListening() }, 500)
+    private fun restart(delay: Long) {
+        handler.postDelayed({ startListening() }, delay)
     }
 
     private fun handleText(text: String) {
-        if (text.isEmpty()) return
+        val hit = wake.firstOrNull { text.contains(it) }
         if (!waitingForCommand) {
-            if (text.contains("jarvis") || text.contains("jarvis".replace("j", "ж"))) {
-                waitingForCommand = true
-                speak("Eshitaman")
-                val rest = text.substringAfter("jarvis", "").trim()
-                if (rest.isNotEmpty()) {
-                    waitingForCommand = false
+            if (hit != null) {
+                val rest = text.substringAfter(hit, "").trim()
+                if (rest.length > 2) {
                     runCommand(rest)
+                } else {
+                    waitingForCommand = true
+                    speak("Eshitaman")
                 }
             }
         } else {
@@ -111,10 +168,12 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun speak(text: String) {
+        unmuteBeep()
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis")
     }
 
     override fun onDestroy() {
+        unmuteBeep()
         recognizer?.destroy()
         tts?.shutdown()
         super.onDestroy()
