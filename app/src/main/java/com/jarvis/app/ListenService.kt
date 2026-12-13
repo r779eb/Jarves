@@ -102,7 +102,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     private fun startListening() {
         handler.post {
             if (tts?.isSpeaking == true) {
-                restart(500)
+                restart(200)
                 return@post
             }
             recognizer?.destroy()
@@ -115,14 +115,14 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                         status("Eshitdim: " + raw)
                         handleText(latin(raw))
                     }
-                    restart(500)
+                    restart(200)
                 }
                 override fun onError(error: Int) {
                     if (error == 12 || error == 13) lang = "ru-RU"
                     if (error != 7 && error != 6) {
                         status("Xato kodi: " + error + " (til: " + lang + ")")
                     }
-                    restart(1000)
+                    restart(400)
                 }
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
@@ -135,6 +135,8 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
             muteBeep()
             recognizer?.startListening(intent)
         }
