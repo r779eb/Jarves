@@ -48,6 +48,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             startForeground(1, n)
         }
         tts = TextToSpeech(this, this)
+        Overlay.show(this)
     }
 
     override fun onInit(status: Int) {
