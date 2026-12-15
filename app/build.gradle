@@ -8,7 +8,7 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.jarvis.app"
+        applicationId "com.ruslan.assistant01"
         minSdk 26
         targetSdk 34
         versionCode 1
