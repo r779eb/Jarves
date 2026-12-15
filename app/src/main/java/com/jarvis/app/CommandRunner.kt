@@ -178,18 +178,22 @@ object CommandRunner {
 
         if (text.contains("och") || text.contains("kir")) {
             if (matchedApp != null) {
-                val candidates = if (matchedApp.first == "xabarlar" || matchedApp.first == "sms") {
-                    listOf("com.samsung.android.messaging", "com.google.android.apps.messaging")
-                } else {
-                    listOf(matchedApp.second)
+                val candidates = when (matchedApp.first) {
+                    "xabarlar", "sms" -> listOf("com.samsung.android.messaging", "com.google.android.apps.messaging")
+                    "telegram" -> listOf("org.telegram.messenger", "org.thunderdog.challegram")
+                    else -> listOf(matchedApp.second)
                 }
 
                 for (pkg in candidates) {
                     val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
                     if (launchIntent != null) {
                         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(launchIntent)
-                        return matchedApp.first + " ochilyapti"
+                        return try {
+                            context.startActivity(launchIntent)
+                            matchedApp.first + " ochilyapti"
+                        } catch (_: Throwable) {
+                            matchedApp.first + " ni ochishda xato bo'ldi"
+                        }
                     }
                 }
 
@@ -199,8 +203,12 @@ object CommandRunner {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     if (msgIntent.resolveActivity(context.packageManager) != null) {
-                        context.startActivity(msgIntent)
-                        return matchedApp.first + " ochilyapti"
+                        return try {
+                            context.startActivity(msgIntent)
+                            matchedApp.first + " ochilyapti"
+                        } catch (_: Throwable) {
+                            "Xabarlarni ochishda xato bo'ldi"
+                        }
                     }
                 }
 

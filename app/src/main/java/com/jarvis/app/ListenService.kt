@@ -140,13 +140,13 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                         }
 
                         val now = System.currentTimeMillis()
-                        if (loudFrames >= 2 && now - lastTriggerTime > 4500L) {
+                        if (loudFrames >= 1 && now - lastTriggerTime > 3000L) {
                             loudFrames = 0
                             lastTriggerTime = now
                             triggerSpeechRecognition()
                         }
                     }
-                    Thread.sleep(160)
+                    Thread.sleep(100)
                 }
             } catch (_: Throwable) {
             } finally {
@@ -196,6 +196,8 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uz-UZ")
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
                 }
                 recognizer?.startListening(intent)
 
@@ -204,7 +206,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                     if (isRecognizingSpeech) {
                         finishSpeechRecognition()
                     }
-                }, 6000L)
+                }, 10000L)
             } catch (_: Throwable) {
                 finishSpeechRecognition()
             }
