@@ -39,8 +39,13 @@ object AiAssistant {
                 askGroq(apiKey, question)
             }
         } catch (e: Throwable) {
-            val detail = e.message?.take(90) ?: e.javaClass.simpleName
-            "AI xato: ${e.javaClass.simpleName}: $detail"
+            val detail = e.message?.take(150) ?: "Qo‘shimcha ma’lumot yo‘q"
+            when (e) {
+                is java.net.UnknownHostException -> "Internet yoki server manzili bilan muammo. Tafsilot: $detail"
+                is java.net.SocketTimeoutException -> "AI serveri vaqtida javob bermadi. Tafsilot: $detail"
+                is java.net.ConnectException -> "AI serveriga ulanib bo‘lmadi. Tafsilot: $detail"
+                else -> "AI xato: ${e.javaClass.simpleName}. Tafsilot: $detail"
+            }
         }
     }
 
@@ -97,10 +102,6 @@ object AiAssistant {
             return content
         }
 
-        val reasoning = message?.optString("reasoning")?.trim().orEmpty()
-        if (reasoning.isNotEmpty()) {
-            return reasoning.take(180)
-        }
 
         return "AI bo'sh javob qaytardi"
     }
