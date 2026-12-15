@@ -6,6 +6,9 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -16,13 +19,23 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import java.util.Locale
+import kotlin.math.abs
 
 class ListenService : Service(), TextToSpeech.OnInitListener {
 
+    private var audioRecord: AudioRecord? = null
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val handler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var isMonitoring = false
+
+    @Volatile
+    private var isRecognizingSpeech = false
+
     private var waitingForCommand = false
+    private var lastTriggerTime = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -36,7 +49,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         if (status == TextToSpeech.SUCCESS) {
             tts?.language = Locale("uz")
         }
-        startListening()
+        startMonitorLoop()
     }
 
     private fun startAsForeground() {
@@ -58,8 +71,88 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun startListening() {
+    private fun startMonitorLoop() {
+        if (isMonitoring) return
+        isMonitoring = true
+
+        Thread {
+            val sampleRate = 16000
+            val channelConfig = AudioFormat.CHANNEL_IN_MONO
+            val audioFormat = AudioFormat.ENCODING_PCM_16BIT
+            val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
+            val bufSize = if (minBuf > 0) minBuf * 2 else 4096
+
+            try {
+                val recorder = AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    sampleRate,
+                    channelConfig,
+                    audioFormat,
+                    bufSize
+                )
+                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    recorder.release()
+                    isMonitoring = false
+                    return@Thread
+                }
+
+                audioRecord = recorder
+                recorder.startRecording()
+
+                val buffer = ShortArray(bufSize / 2)
+                var loudFrames = 0
+
+                while (isMonitoring) {
+                    if (isRecognizingSpeech) {
+                        loudFrames = 0
+                        Thread.sleep(200)
+                        continue
+                    }
+
+                    val readCount = recorder.read(buffer, 0, buffer.size)
+                    if (readCount > 0) {
+                        var sumAbs = 0L
+                        for (i in 0 until readCount) {
+                            sumAbs += abs(buffer[i].toInt())
+                        }
+                        val avgAmplitude = sumAbs.toDouble() / readCount.toDouble()
+
+                        if (avgAmplitude > 1400.0) {
+                            loudFrames++
+                        } else {
+                            loudFrames = 0
+                        }
+
+                        val now = System.currentTimeMillis()
+                        if (loudFrames >= 3 && now - lastTriggerTime > 2500L) {
+                            loudFrames = 0
+                            lastTriggerTime = now
+                            triggerSpeechRecognition()
+                        }
+                    }
+                    Thread.sleep(80)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    audioRecord?.stop()
+                } catch (_: Throwable) {
+                }
+                try {
+                    audioRecord?.release()
+                } catch (_: Throwable) {
+                }
+                audioRecord = null
+                isMonitoring = false
+            }
+        }.start()
+    }
+
+    private fun triggerSpeechRecognition() {
         handler.post {
+            if (isRecognizingSpeech) return@post
+            isRecognizingSpeech = true
+
             try {
                 recognizer?.destroy()
                 recognizer = SpeechRecognizer.createSpeechRecognizer(this)
@@ -68,17 +161,11 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                         val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val text = list?.firstOrNull()?.lowercase(Locale.ROOT)?.trim() ?: ""
                         handleText(text)
-                        restart(600L)
+                        finishSpeechRecognition()
                     }
 
                     override fun onError(error: Int) {
-                        val delay = when (error) {
-                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 1800L
-                            SpeechRecognizer.ERROR_NO_MATCH,
-                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 1000L
-                            else -> 1500L
-                        }
-                        restart(delay)
+                        finishSpeechRecognition()
                     }
 
                     override fun onReadyForSpeech(params: Bundle?) {}
@@ -95,28 +182,38 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uz-UZ")
                 }
                 recognizer?.startListening(intent)
+
+                handler.removeCallbacksAndMessages(null)
+                handler.postDelayed({
+                    if (isRecognizingSpeech) {
+                        finishSpeechRecognition()
+                    }
+                }, 6000L)
             } catch (_: Throwable) {
-                restart(2000L)
+                finishSpeechRecognition()
             }
         }
     }
 
-    private fun restart(delayMs: Long = 1000L) {
+    private fun finishSpeechRecognition() {
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({ startListening() }, delayMs)
+        try {
+            recognizer?.cancel()
+            recognizer?.destroy()
+        } catch (_: Throwable) {
+        }
+        recognizer = null
+        isRecognizingSpeech = false
     }
 
     private fun handleText(text: String) {
         if (text.isEmpty()) return
 
-        val wakeVariants = listOf("jarvis", "жarvis")
-        val matchedWake = wakeVariants.firstOrNull { text.contains(it) }
-
+        val hasWake = text.contains("jarvis") || text.contains("жarvis")
         if (!waitingForCommand) {
-            if (matchedWake != null) {
-                val rest = text.substringAfter(matchedWake).trim()
-                if (rest.isNotEmpty()) {
-                    waitingForCommand = false
+            if (hasWake) {
+                val rest = text.substringAfter("jarvis").substringAfter("жarvis").trim()
+                if (rest.isNotEmpty() && rest != text) {
                     runCommand(rest)
                 } else {
                     waitingForCommand = true
@@ -125,12 +222,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             }
         } else {
             waitingForCommand = false
-            val cleanCmd = if (matchedWake != null) {
-                text.substringAfter(matchedWake).trim().ifEmpty { text }
-            } else {
-                text
-            }
-            runCommand(cleanCmd)
+            runCommand(text)
         }
     }
 
@@ -150,8 +242,17 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        isMonitoring = false
         handler.removeCallbacksAndMessages(null)
-        recognizer?.destroy()
+        try {
+            recognizer?.destroy()
+        } catch (_: Throwable) {
+        }
+        try {
+            audioRecord?.stop()
+            audioRecord?.release()
+        } catch (_: Throwable) {
+        }
         tts?.shutdown()
         super.onDestroy()
     }
