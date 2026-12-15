@@ -29,44 +29,46 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     @Volatile
     private var isRecognizingSpeech = false
 
+    private var foregroundStarted = false
     private var waitingForCommand = false
     private var lastProcessedText = ""
     private var lastProcessedTime = 0L
 
     private val restartRunnable = Runnable {
-        if (isServiceRunning && !isRecognizingSpeech) {
+        if (isServiceRunning) {
             startContinuousListening()
         }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startAsForeground()
-        if (!isServiceRunning) {
-            isServiceRunning = true
-            scheduleNextListen(150L)
-        }
-        return START_STICKY
-    }
-
     override fun onCreate() {
         super.onCreate()
-        startAsForeground()
+        startAsForeground("Jarvis ishga tushmoqda...")
+        isServiceRunning = true
         tts = TextToSpeech(this, this)
+        scheduleNextListen(300L)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startAsForeground("Jarvis tinglamoqda")
+        isServiceRunning = true
+        if (!isRecognizingSpeech) {
+            scheduleNextListen(200L)
+        }
+        return START_STICKY
     }
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             tts?.language = Locale("uz")
         }
-        if (!isServiceRunning) {
-            isServiceRunning = true
+        if (isServiceRunning && !isRecognizingSpeech) {
+            scheduleNextListen(250L)
         }
-        scheduleNextListen(200L)
     }
 
-    private fun updateNotification(statusText: String) {
+    private fun buildNotification(statusText: String): Notification {
         val channelId = "jarvis_channel"
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -74,21 +76,32 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                 NotificationChannel(channelId, "Jarvis", NotificationManager.IMPORTANCE_LOW)
             )
         }
-        val notification = Notification.Builder(this, channelId)
+        return Notification.Builder(this, channelId)
             .setContentTitle("Jarvis")
             .setContentText(statusText)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else {
-            startForeground(1, notification)
-        }
-        manager.notify(1, notification)
     }
 
-    private fun startAsForeground() {
-        updateNotification("Jarvis tinglamoqda")
+    private fun startAsForeground(initialText: String) {
+        val notification = buildNotification(initialText)
+        if (!foregroundStarted) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(1, notification)
+            }
+            foregroundStarted = true
+        } else {
+            val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            manager.notify(1, notification)
+        }
+    }
+
+    private fun updateNotification(statusText: String) {
+        if (!isServiceRunning) return
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(1, buildNotification(statusText))
     }
 
     private fun scheduleNextListen(delayMs: Long) {
@@ -99,17 +112,26 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun startContinuousListening() {
-        if (!isServiceRunning || isRecognizingSpeech) return
+        if (!isServiceRunning) return
+        if (isRecognizingSpeech) {
+            scheduleNextListen(1200L)
+            return
+        }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            updateNotification("Nutq tanigich mavjud emas")
+            updateNotification("Nutq tanigich topilmadi, qayta urinib ko'rilmoqda...")
             scheduleNextListen(2000L)
             return
         }
 
         isRecognizingSpeech = true
+        updateNotification("Jarvis tinglamoqda")
 
         try {
-            recognizer?.destroy()
+            try {
+                recognizer?.cancel()
+                recognizer?.destroy()
+            } catch (_: Throwable) {
+            }
             recognizer = null
 
             val sr = SpeechRecognizer.createSpeechRecognizer(this)
@@ -150,7 +172,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                 }
 
                 override fun onError(error: Int) {
-                    recycleRecognizerAndRestart(650L)
+                    recycleRecognizerAndRestart(700L)
                 }
 
                 override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -237,6 +259,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         isServiceRunning = false
         isRecognizingSpeech = false
+        foregroundStarted = false
         handler.removeCallbacksAndMessages(null)
         try {
             recognizer?.cancel()
