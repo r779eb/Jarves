@@ -285,7 +285,7 @@ object CommandRunner {
         }
 
         if (text.contains("hotspot") || text.contains("tarqat") || text.contains("modem")) {
-            openSettingScreen(context, Settings.ACTION_TETHER_SETTINGS)
+            openSettingScreen(context, Settings.Settings.ACTION_WIRELESS_SETTINGS)
             return "Internet tarqatish sozlamalari ochildi"
         }
 
