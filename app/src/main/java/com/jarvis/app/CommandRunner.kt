@@ -5,213 +5,206 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.ContactsContract
-import android.provider.Settings
-import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 object CommandRunner {
 
-    private val cyr = mapOf(
-        'а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d", 'е' to "e",
-        'ё' to "yo", 'ж' to "j", 'з' to "z", 'и' to "i", 'й' to "y", 'к' to "k",
-        'л' to "l", 'м' to "m", 'н' to "n", 'о' to "o", 'п' to "p", 'р' to "r",
-        'с' to "s", 'т' to "t", 'у' to "u", 'ф' to "f", 'х' to "x", 'ц' to "ts",
-        'ч' to "ch", 'ш' to "sh", 'ъ' to "'", 'ы' to "i", 'ь' to "", 'э' to "e",
-        'ю' to "yu", 'я' to "ya", 'ў' to "o'", 'қ' to "q", 'ғ' to "g'", 'ҳ' to "h"
+    private val apps = mapOf(
+        "instagram" to "com.instagram.android",
+        "telegram" to "org.telegram.messenger",
+        "youtube" to "com.google.android.youtube",
+        "kalendar" to "com.google.android.calendar",
+        "calendar" to "com.google.android.calendar",
+        "kamera" to "com.sec.android.app.camera",
+        "galereya" to "com.sec.android.gallery3d",
+        "xaritalar" to "com.google.android.apps.maps",
+        "chrome" to "com.android.chrome",
+        "whatsapp" to "com.whatsapp",
+        "sms" to "com.samsung.android.messaging",
+        "xabarlar" to "com.samsung.android.messaging"
     )
 
-    private val openVerbs = setOf(
-        "och", "oching", "ochib", "ber", "kir", "kiring", "kirgiz",
-        "ishga", "tushir", "tushiring", "otkroy", "otkry", "zapusti", "open"
-    )
+    fun run(context: Context, command: String): String {
+        val text = command.lowercase(Locale.ROOT).trim()
 
-    private val callFiller = setOf("qil", "qiling", "qilib", "ber", "et", "ga", "ni", "kerak")
+        if (text.contains("sana") || text.contains("bugun nechanchi")) {
+            val format = SimpleDateFormat("d MMMM yyyy, EEEE", Locale("uz"))
+            return "Bugun " + format.format(Date())
+        }
 
-    private val alias = listOf(
-        "kamera" to "camera", "galereya" to "gallery", "kalkulyator" to "calculator",
-        "taqvim" to "calendar", "kalendar" to "calendar", "xarita" to "maps",
-        "fayllar" to "my files", "yutub" to "youtube", "instagrem" to "instagram",
-        "telegrem" to "telegram", "vatsap" to "whatsapp", "votsap" to "whatsapp",
-        "xrom" to "chrome", "brauzer" to "chrome", "soat" to "clock",
-        "musiqa" to "music", "xabarlar" to "messages"
-    )
+        if (text.contains("soat nech") || text.contains("vaqt")) {
+            val format = SimpleDateFormat("HH:mm", Locale.getDefault())
+            return "Soat " + format.format(Date())
+        }
 
-    class AppInfo(val title: String, val key: String, val pkg: String)
+        if (text.contains("orqaga")) {
+            JarvisAccessibilityService.instance?.goBack()
+            return ""
+        }
 
-    private fun latin(s: String): String {
-        val sb = StringBuilder()
-        for (c in s.lowercase(Locale.ROOT)) sb.append(cyr[c] ?: c.toString())
-        return sb.toString()
+        if (text.contains("bosh ekran") || text.contains("uyga")) {
+            JarvisAccessibilityService.instance?.goHome()
+            return ""
+        }
+
+        if (text.contains("pastga") || text.contains("keyingi video") || text.contains("o'tkaz")) {
+            JarvisAccessibilityService.instance?.swipeUp()
+            return ""
+        }
+
+        if (text.contains("tepaga")) {
+            JarvisAccessibilityService.instance?.swipeDown()
+            return ""
+        }
+
+        if (text.contains("xabar yoz") || text.contains("sms yoz") || text.contains("xabar yubor") || text.contains("sms yubor")) {
+            return handleSms(context, text)
+        }
+
+        if (text.contains("qo'ng'iroq") || text.contains("qongiroq") || text.contains("telefon qil") || text.contains("zvonok")) {
+            return handleCall(context, text)
+        }
+
+        if (text.contains("youtubeda qidir") || text.contains("youtube da qidir")) {
+            val query = text.substringAfter("qidir").trim()
+            val intent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query))
+            )
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return "YouTube'da qidiryapman"
+        }
+
+        if (text.contains("qidir")) {
+            val query = text.substringAfter("qidir").trim()
+            val intent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
+            )
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return "Qidiryapman"
+        }
+
+        if (text.contains("och") || text.contains("kir")) {
+            for ((name, pkg) in apps) {
+                if (text.contains(name)) {
+                    val intent = context.packageManager.getLaunchIntentForPackage(pkg)
+                    if (intent != null) {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                        return "$name ochilyapti"
+                    }
+                    return "$name o'rnatilmagan"
+                }
+            }
+        }
+
+        return "Buyruqni tushunmadim"
     }
 
-    fun norm(s: String): String = latin(s).filter { it.isLetterOrDigit() }
+    private fun handleCall(context: Context, text: String): String {
+        val rawTarget = text
+            .replace("qo'ng'iroq qil", "")
+            .replace("qongiroq qil", "")
+            .replace("qo'ng'iroq", "")
+            .replace("qongiroq", "")
+            .replace("telefon qil", "")
+            .replace("zvonok qil", "")
+            .trim()
 
-    private fun granted(context: Context, perm: String): Boolean =
-        ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+        val name = cleanSuffix(rawTarget)
+        if (name.isEmpty()) return "Kimga qo'ng'iroq qilay?"
 
-    private fun launch(context: Context, intent: Intent): Boolean {
-        val ctx: Context = JarvisAccessibilityService.instance ?: context
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return try {
-            ctx.startActivity(intent)
+        val phone = findPhoneNumber(context, name) ?: extractDigits(name)
+        if (phone.isEmpty()) return "$name kontaktlardan topilmadi"
+
+        val hasCallPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            context.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        } else {
             true
-        } catch (e: Exception) {
-            false
         }
+
+        val action = if (hasCallPerm) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        val intent = Intent(action, Uri.parse("tel:$phone"))
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        return "$name ga qo'ng'iroq qilyapman"
     }
 
-    private fun view(context: Context, uri: String): Boolean {
-        return launch(context, Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
-    }
-
-    fun installedApps(context: Context): List<AppInfo> {
-        val pm = context.packageManager
-        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val out = ArrayList<AppInfo>()
-        for (ri in pm.queryIntentActivities(main, 0)) {
-            val title = ri.loadLabel(pm).toString()
-            out.add(AppInfo(title, norm(title), ri.activityInfo.packageName))
+    private fun handleSms(context: Context, text: String): String {
+        val keywords = listOf("xabar yoz", "sms yoz", "xabar yubor", "sms yubor")
+        var keyword = ""
+        for (k in keywords) {
+            if (text.contains(k)) {
+                keyword = k
+                break
+            }
         }
-        return out
-    }
 
-    private fun openApp(context: Context, spoken: String): String? {
-        val words = spoken.split(" ").filter { it.isNotBlank() && it !in openVerbs }
-        val key = norm(words.joinToString(""))
-        if (key.length < 3) return null
-        val wanted = alias.firstOrNull { key.contains(norm(it.first)) }?.let { norm(it.second) }
-        var best: AppInfo? = null
-        for (a in installedApps(context)) {
-            if (a.key.length < 3) continue
-            val hit = key.contains(a.key) ||
-                (wanted != null && a.key.contains(wanted)) ||
-                (key.length >= 4 && a.key.contains(key))
-            if (hit && (best == null || a.key.length > best.key.length)) best = a
+        val before = text.substringBefore(keyword).trim()
+        val after = text.substringAfter(keyword).removePrefix(":").trim()
+
+        val name = cleanSuffix(before)
+        if (name.isEmpty()) return "Kimga xabar yozay?"
+
+        val phone = findPhoneNumber(context, name) ?: extractDigits(name)
+        if (phone.isEmpty()) return "$name kontaktlardan topilmadi"
+
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone"))
+        if (after.isNotEmpty()) {
+            intent.putExtra("sms_body", after)
         }
-        val app = best ?: return null
-        val intent = context.packageManager.getLaunchIntentForPackage(app.pkg) ?: return null
-        return if (launch(context, intent)) app.title + " ochilyapti" else app.title + " ochilmadi"
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        return "$name ga xabar oynasi ochildi"
     }
 
-    private fun findContact(context: Context, name: String): String? {
-        if (!granted(context, Manifest.permission.READ_CONTACTS)) return null
-        val q = norm(name)
-        if (q.length < 2) return null
+    private fun cleanSuffix(raw: String): String {
+        var s = raw.trim()
+        val suffixes = listOf("ga", "ka", "qa")
+        for (suf in suffixes) {
+            if (s.length > 3 && s.endsWith(suf)) {
+                s = s.dropLast(suf.length)
+                break
+            }
+        }
+        return s.trim()
+    }
+
+    private fun extractDigits(input: String): String {
+        val cleaned = input.filter { it.isDigit() || it == '+' }
+        return if (cleaned.count { it.isDigit() } >= 5) cleaned else ""
+    }
+
+    private fun findPhoneNumber(context: Context, queryName: String): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
+
         val cursor = context.contentResolver.query(
             ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
             arrayOf(
                 ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
                 ContactsContract.CommonDataKinds.Phone.NUMBER
             ),
-            null, null, null
-        ) ?: return null
-        var found: String? = null
-        cursor.use {
-            while (it.moveToNext()) {
-                val n = norm(it.getString(0) ?: "")
-                if (n.length >= 2 && (n.contains(q) || q.contains(n))) {
-                    found = it.getString(1)
-                    break
-                }
+            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
+            arrayOf("%$queryName%"),
+            null
+        )
+
+        cursor?.use {
+            if (it.moveToFirst()) {
+                return it.getString(1)?.replace(" ", "")?.replace("-", "")
             }
         }
-        return found
-    }
-
-    private fun call(context: Context, rest: String): String {
-        val digits = rest.filter { it.isDigit() || it == '+' }
-        var number: String? = if (digits.length >= 5) digits else null
-        if (number == null) {
-            number = findContact(context, rest)
-            if (number == null) {
-                return if (granted(context, Manifest.permission.READ_CONTACTS))
-                    "Kontaktni topolmadim" else "Kontaktlarga ruxsat berilmagan"
-            }
-        }
-        val canCall = granted(context, Manifest.permission.CALL_PHONE)
-        val action = if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
-        val ok = launch(context, Intent(action, Uri.parse("tel:" + Uri.encode(number))))
-        return if (!ok) "Qo'ng'iroq qilib bo'lmadi"
-        else if (canCall) "Qo'ng'iroq qilyapman" else "Terish oynasi ochildi"
-    }
-
-    fun run(context: Context, command: String): String {
-        val text = command.lowercase(Locale.ROOT)
-            .replace("‘", "'").replace("’", "'").replace("`", "'").trim()
-        val service = JarvisAccessibilityService.instance
-
-        fun has(vararg words: String): Boolean = words.any { text.contains(it) }
-
-        val callWord = listOf("qo'ng'iroq", "qo'ngiroq", "qongiroq", "telefon qil", "zvonit", "pozvoni", "call")
-            .firstOrNull { text.contains(it) }
-        if (callWord != null) {
-            val rest = text.substringAfter(callWord)
-                .split(" ").filter { it.isNotBlank() && it !in callFiller }
-                .joinToString(" ")
-            return call(context, rest)
-        }
-
-        if (has("yop", "zakroy", "zakry", "close")) {
-            return Closer.close(context, text)
-        }
-        if (has("orqaga", "nazad", "back")) {
-            service?.goBack()
-            return if (service == null) "Maxsus imkoniyatlar yoqilmagan" else ""
-        }
-        if (has("bosh ekran", "uyga", "domoy", "home")) {
-            service?.goHome()
-            return if (service == null) "Maxsus imkoniyatlar yoqilmagan" else ""
-        }
-        if (has("pastga", "keyingi", "next", "dalshe", "skrol", "otkaz", "utkaz", "o'tkaz", "o'tka", "utka", "otka", "svayp", "keyingisi")) {
-            service?.swipeUp()
-            return if (service == null) "Maxsus imkoniyatlar yoqilmagan" else ""
-        }
-        if (has("tepaga", "yuqoriga", "vverx")) {
-            service?.swipeDown()
-            return if (service == null) "Maxsus imkoniyatlar yoqilmagan" else ""
-        }
-
-        if (has("wifi", "vayfay", "vay fay")) {
-            return if (launch(context, Intent(Settings.ACTION_WIFI_SETTINGS))) "Wi-Fi sozlamalari" else "Ochilmadi"
-        }
-        if (has("bluetooth", "blyutuz")) {
-            return if (launch(context, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))) "Bluetooth sozlamalari" else "Ochilmadi"
-        }
-        if (has("sozlama", "nastroyki", "settings")) {
-            return if (launch(context, Intent(Settings.ACTION_SETTINGS))) "Sozlamalar ochilyapti" else "Ochilmadi"
-        }
-
-        val searchWord = listOf("qidir", "izla", "search", "poisk", "naydi").firstOrNull { text.contains(it) }
-        if (searchWord != null) {
-            val query = text.substringAfter(searchWord).trim()
-            val yt = has("youtube", "yutub", "yutube")
-            val url = if (yt) "https://www.youtube.com/results?search_query=" else "https://www.google.com/search?q="
-            return if (view(context, url + Uri.encode(query))) "Qidiryapman" else "Ochib bo'lmadi"
-        }
-
-        val hasVerb = text.split(" ").any { it in openVerbs }
-        if (hasVerb) {
-            val r = openApp(context, text)
-            return r ?: "Bunday ilovani topolmadim"
-        }
-
-        if (has("soat", "vaqt", "vremya", "time")) {
-            val f = SimpleDateFormat("HH:mm", Locale.getDefault())
-            return "Soat " + f.format(Date())
-        }
-        if (has("sana", "bugun", "chislo", "date")) {
-            val f = SimpleDateFormat("d MMMM yyyy, EEEE", Locale("uz"))
-            return "Bugun " + f.format(Date())
-        }
-
-        if (text.length <= 30) {
-            val r = openApp(context, text)
-            if (r != null) return r
-        }
-
-        return "Buyruqni tushunmadim"
+        return null
     }
 }
