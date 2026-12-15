@@ -1,6 +1,7 @@
 package com.jarvis.app
 
 import android.Manifest
+import android.app.ActivityOptions
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.ClipData
@@ -212,12 +213,25 @@ object CommandRunner {
         return AiAssistant.ask(context, command)
     }
 
+    private fun startIntentSafely(context: Context, intent: Intent): Boolean {
+        return try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            val opts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                ActivityOptions.makeBasic().toBundle()
+            } else {
+                null
+            }
+            context.startActivity(intent, opts)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun launchPackageReliably(context: Context, pkg: String): Boolean {
         try {
             val direct = context.packageManager.getLaunchIntentForPackage(pkg)
-            if (direct != null) {
-                direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                context.startActivity(direct)
+            if (direct != null && startIntentSafely(context, direct)) {
                 return true
             }
         } catch (_: Throwable) {
@@ -240,10 +254,10 @@ object CommandRunner {
                 val compIntent = Intent(Intent.ACTION_MAIN).apply {
                     addCategory(Intent.CATEGORY_LAUNCHER)
                     component = comp
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 }
-                context.startActivity(compIntent)
-                return true
+                if (startIntentSafely(context, compIntent)) {
+                    return true
+                }
             }
         } catch (_: Throwable) {
         }

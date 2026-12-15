@@ -254,16 +254,16 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun runCommandAsync(command: String) {
-        Thread {
+        handler.post {
             try {
                 val answer = CommandRunner.run(this, command)
                 if (answer.isNotEmpty()) {
-                    handler.post { speak(answer) }
+                    speak(answer)
                 }
             } catch (_: Throwable) {
-                handler.post { speak("Buyruqni bajarishda xato bo'ldi") }
+                speak("Buyruqni bajarishda xato bo'ldi")
             }
-        }.start()
+        }
     }
 
     private fun speak(text: String) {
