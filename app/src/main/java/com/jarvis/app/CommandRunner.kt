@@ -178,12 +178,32 @@ object CommandRunner {
 
         if (text.contains("och") || text.contains("kir")) {
             if (matchedApp != null) {
-                val intent = context.packageManager.getLaunchIntentForPackage(matchedApp.second)
-                if (intent != null) {
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
-                    return matchedApp.first + " ochilyapti"
+                val candidates = if (matchedApp.first == "xabarlar" || matchedApp.first == "sms") {
+                    listOf("com.samsung.android.messaging", "com.google.android.apps.messaging")
+                } else {
+                    listOf(matchedApp.second)
                 }
+
+                for (pkg in candidates) {
+                    val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
+                    if (launchIntent != null) {
+                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(launchIntent)
+                        return matchedApp.first + " ochilyapti"
+                    }
+                }
+
+                if (matchedApp.first == "xabarlar" || matchedApp.first == "sms") {
+                    val msgIntent = Intent(Intent.ACTION_MAIN).apply {
+                        addCategory(Intent.CATEGORY_APP_MESSAGING)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (msgIntent.resolveActivity(context.packageManager) != null) {
+                        context.startActivity(msgIntent)
+                        return matchedApp.first + " ochilyapti"
+                    }
+                }
+
                 return matchedApp.first + " o'rnatilmagan"
             }
         }

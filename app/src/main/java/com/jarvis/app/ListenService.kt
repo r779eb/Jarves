@@ -63,7 +63,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
 
     private fun getSensitivityThreshold(): Double {
         val saved = getSharedPreferences("jarvis_prefs", Context.MODE_PRIVATE)
-            .getInt("mic_threshold", 1400)
+            .getInt("mic_threshold", 900)
         return saved.toDouble()
     }
 
@@ -140,13 +140,13 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                         }
 
                         val now = System.currentTimeMillis()
-                        if (loudFrames >= 3 && now - lastTriggerTime > 2500L) {
+                        if (loudFrames >= 2 && now - lastTriggerTime > 4500L) {
                             loudFrames = 0
                             lastTriggerTime = now
                             triggerSpeechRecognition()
                         }
                     }
-                    Thread.sleep(80)
+                    Thread.sleep(160)
                 }
             } catch (_: Throwable) {
             } finally {
