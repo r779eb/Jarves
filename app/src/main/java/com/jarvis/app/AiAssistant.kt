@@ -23,13 +23,13 @@ object AiAssistant {
 
     fun getApiKey(context: Context): String {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_API, "") ?: ""
+            .getString(KEY_API, "")?.trim() ?: ""
     }
 
     fun ask(context: Context, question: String): String {
         val apiKey = getApiKey(context)
         if (apiKey.isEmpty()) {
-            return "Buyruqni tushunmadim. Aqlli javob uchun ilovada API kalitni saqlang"
+            return "API kalit saqlanmagan. Ilovada API kalitni kiriting va saqlang"
         }
 
         return try {
@@ -39,7 +39,7 @@ object AiAssistant {
                 askGroq(apiKey, question)
             }
         } catch (e: Throwable) {
-            val detail = e.message?.take(80) ?: e.javaClass.simpleName
+            val detail = e.message?.take(90) ?: e.javaClass.simpleName
             "AI xato: ${e.javaClass.simpleName}: $detail"
         }
     }
@@ -48,8 +48,8 @@ object AiAssistant {
         val url = URL("https://api.groq.com/openai/v1/chat/completions")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 8000
-            readTimeout = 10000
+            connectTimeout = 10000
+            readTimeout = 15000
             doOutput = true
             setRequestProperty("Authorization", "Bearer $apiKey")
             setRequestProperty("Content-Type", "application/json")
@@ -57,11 +57,11 @@ object AiAssistant {
 
         val payload = JSONObject().apply {
             put("model", "openai/gpt-oss-20b")
-            put("max_tokens", 120)
+            put("max_tokens", 150)
             put("messages", JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
-                    put("content", "Sen Jarvis nomli telefon yordamchisisan. O'zbek tilida juda qisqa, aniq va ovozda o'qishga qulay qilib 1-2 gap bilan javob ber.")
+                    put("content", "Sen Jarvis telefon yordamchisisan. Foydalanuvchi so'zida xato yoki noto'g'ri talaffuz bo'lsa ham nima demoqchi ekanini tushun va o'zbek tilida 1-2 gap bilan qisqa, aniq javob ber.")
                 })
                 put(JSONObject().apply {
                     put("role", "user")
@@ -76,23 +76,41 @@ object AiAssistant {
 
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val body = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
-        if (code !in 200..299) return "AI xatosi: $code"
+        val body = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() } }.orEmpty()
+
+        if (code !in 200..299) {
+            val errMsg = try {
+                JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+            } catch (_: Throwable) {
+                ""
+            }
+            return "Groq HTTP $code: ${errMsg.ifEmpty { body.take(80) }}"
+        }
 
         val json = JSONObject(body)
-        return json.getJSONArray("choices")
+        val message = json.getJSONArray("choices")
             .getJSONObject(0)
-            .getJSONObject("message")
-            .getString("content")
-            .trim()
+            .optJSONObject("message")
+
+        val content = message?.optString("content")?.trim().orEmpty()
+        if (content.isNotEmpty()) {
+            return content
+        }
+
+        val reasoning = message?.optString("reasoning")?.trim().orEmpty()
+        if (reasoning.isNotEmpty()) {
+            return reasoning.take(180)
+        }
+
+        return "AI bo'sh javob qaytardi"
     }
 
     private fun askGemini(apiKey: String, question: String): String {
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 8000
-            readTimeout = 10000
+            connectTimeout = 10000
+            readTimeout = 15000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
         }
@@ -115,8 +133,11 @@ object AiAssistant {
 
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val body = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
-        if (code !in 200..299) return "Gemini xatosi: $code"
+        val body = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() } }.orEmpty()
+
+        if (code !in 200..299) {
+            return "Gemini HTTP $code: ${body.take(80)}"
+        }
 
         val json = JSONObject(body)
         return json.getJSONArray("candidates")
