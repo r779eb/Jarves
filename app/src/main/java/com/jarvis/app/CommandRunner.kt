@@ -185,15 +185,8 @@ object CommandRunner {
                 }
 
                 for (pkg in candidates) {
-                    val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
-                    if (launchIntent != null) {
-                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        return try {
-                            context.startActivity(launchIntent)
-                            matchedApp.first + " ochilyapti"
-                        } catch (_: Throwable) {
-                            matchedApp.first + " ni ochishda xato bo'ldi"
-                        }
+                    if (launchPackageReliably(context, pkg)) {
+                        return matchedApp.first + " ochilyapti"
                     }
                 }
 
@@ -217,6 +210,45 @@ object CommandRunner {
         }
 
         return AiAssistant.ask(context, command)
+    }
+
+    private fun launchPackageReliably(context: Context, pkg: String): Boolean {
+        try {
+            val direct = context.packageManager.getLaunchIntentForPackage(pkg)
+            if (direct != null) {
+                direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                context.startActivity(direct)
+                return true
+            }
+        } catch (_: Throwable) {
+        }
+
+        try {
+            val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                setPackage(pkg)
+            }
+            val resolveList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.queryIntentActivities(mainIntent, PackageManager.ResolveInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.queryIntentActivities(mainIntent, 0)
+            }
+            val info = resolveList.firstOrNull()
+            if (info != null) {
+                val comp = android.content.ComponentName(info.activityInfo.packageName, info.activityInfo.name)
+                val compIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    component = comp
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+                context.startActivity(compIntent)
+                return true
+            }
+        } catch (_: Throwable) {
+        }
+
+        return false
     }
 
     private fun handleAlarm(context: Context, text: String): String {

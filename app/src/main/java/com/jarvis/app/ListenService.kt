@@ -67,7 +67,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         return saved.toDouble()
     }
 
-    private fun startAsForeground() {
+    private fun updateNotification(statusText: String) {
         val channelId = "jarvis_channel"
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -76,8 +76,8 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             )
         }
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("Jarvis faol")
-            .setContentText("Buyruq kutilyapti")
+            .setContentTitle("Jarvis")
+            .setContentText(statusText)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -85,7 +85,13 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         } else {
             startForeground(1, notification)
         }
+        manager.notify(1, notification)
     }
+
+    private fun startAsForeground() {
+        updateNotification("Jarvis faol")
+    }
+
 
     private fun startMonitorLoop() {
         if (isMonitoring) return
@@ -176,6 +182,9 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                     override fun onResults(results: Bundle?) {
                         val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val text = list?.firstOrNull()?.lowercase(Locale.ROOT)?.trim() ?: ""
+                        if (text.isNotEmpty()) {
+                            handler.post { updateNotification(text) }
+                        }
                         handleText(text)
                         finishSpeechRecognition()
                     }
@@ -184,7 +193,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                         finishSpeechRecognition()
                     }
 
-                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onReadyForSpeech(params: Bundle?) { handler.post { updateNotification("Jarvis tinglamoqda") } }
                     override fun onBeginningOfSpeech() {}
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
@@ -258,6 +267,9 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun speak(text: String) {
+        if (text.isNotEmpty()) {
+            updateNotification(text)
+        }
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis")
     }
 
