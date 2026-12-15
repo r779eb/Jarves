@@ -42,7 +42,6 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startAsForeground()
-        WatchdogScheduler.scheduleCheck(this)
         if (!isMonitoring) {
             startMonitorLoop()
         }
@@ -52,7 +51,6 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     override fun onCreate() {
         super.onCreate()
         startAsForeground()
-        WatchdogScheduler.scheduleCheck(this)
         tts = TextToSpeech(this, this)
     }
 

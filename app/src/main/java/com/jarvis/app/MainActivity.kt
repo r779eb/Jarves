@@ -58,15 +58,8 @@ class MainActivity : Activity() {
             }
         }
 
-        val btnNotif = Button(this).apply {
-            text = "3. Bildirishnomalar ruxsati"
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            }
-        }
-
         val btnStart = Button(this).apply {
-            text = "4. Jarvisni ishga tushirish"
+            text = "3. Jarvisni ishga tushirish"
             setOnClickListener {
                 val intent = Intent(this@MainActivity, ListenService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -135,7 +128,6 @@ class MainActivity : Activity() {
         root.addView(title)
         root.addView(btnPerm)
         root.addView(btnAccess)
-        root.addView(btnNotif)
         root.addView(btnStart)
         root.addView(micLabel)
         root.addView(micRow)

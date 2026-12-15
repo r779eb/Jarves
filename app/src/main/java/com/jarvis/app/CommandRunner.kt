@@ -51,41 +51,6 @@ object CommandRunner {
     fun run(context: Context, command: String): String {
         val text = command.lowercase(Locale.ROOT).trim()
 
-        if (text.contains("uyqu rejimi") || text.contains("uxlash rejimi")) {
-            return activateSleepMode(context)
-        }
-
-        if (text.contains("yo'l rejimi") || text.contains("yol rejimi") || text.contains("mashina rejimi")) {
-            return activateDrivingMode(context)
-        }
-
-        if (text.contains("ekrandagi") || text.contains("ekranni o'qi") || text.contains("ekranni oqi") || text.contains("bu yerda nima")) {
-            return ScreenReader.readCurrentScreen()
-        }
-
-        if (text.contains("qaydlarni o'chir") || text.contains("qaydlarni ochir") || text.contains("eslatmalarni o'chir")) {
-            return NotesManager.clearNotes(context)
-        }
-
-        if (text.contains("qaydlarim") || text.contains("eslatmalarim") || text.contains("nimalarni eslab qold")) {
-            return NotesManager.readNotes(context)
-        }
-
-        if (text.contains("eslab qol") || text.contains("qayd qil") || text.contains("yozib qo'y") || text.contains("yozib qoy")) {
-            val noteBody = command
-                .replace("eslab qol", "", ignoreCase = true)
-                .replace("qayd qil", "", ignoreCase = true)
-                .replace("yozib qo'y", "", ignoreCase = true)
-                .replace("yozib qoy", "", ignoreCase = true)
-                .removePrefix(":")
-                .trim()
-            return NotesManager.addNote(context, noteBody)
-        }
-
-        if (text.contains("bildirishnoma") || text.contains("oxirgi xabar") || text.contains("xabar keldimi")) {
-            return JarvisNotificationService.getLastNotificationSummary(context)
-        }
-
         if (text.contains("videoni to'xtat") || text.contains("videoni toxtat") ||
             text.contains("pauza") || text == "to'xtat" || text == "toxtat"
         ) {
@@ -224,33 +189,6 @@ object CommandRunner {
         }
 
         return AiAssistant.ask(context, command)
-    }
-
-    private fun activateSleepMode(context: Context): String {
-        toggleFlashlight(context, false)
-        try {
-            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            audio.ringerMode = AudioManager.RINGER_MODE_SILENT
-        } catch (_: Throwable) {
-        }
-        try {
-            val intent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        } catch (_: Throwable) {
-        }
-        return "Uyqu rejimi yoqildi: ovoz o'chirildi, chiroq o'chirildi"
-    }
-
-    private fun activateDrivingMode(context: Context): String {
-        toggleBluetooth(context, true)
-        val mapsIntent = context.packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
-        if (mapsIntent != null) {
-            mapsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(mapsIntent)
-        }
-        return "Yo'l rejimi yoqildi: bluetooth va xaritalar ishga tushirildi"
     }
 
     private fun handleAlarm(context: Context, text: String): String {
