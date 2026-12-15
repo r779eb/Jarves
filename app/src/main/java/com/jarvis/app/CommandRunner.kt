@@ -1,19 +1,24 @@
 package com.jarvis.app
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.ContactsContract
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.text.SimpleDateFormat
@@ -70,6 +75,11 @@ object CommandRunner {
             audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
             audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0)
             return ""
+        }
+
+        val settingResult = handleSetting(context, text)
+        if (settingResult != null) {
+            return settingResult
         }
 
         if (text.contains("sana") || text.contains("bugun nechanchi")) {
@@ -153,6 +163,164 @@ object CommandRunner {
         }
 
         return "Buyruqni tushunmadim"
+    }
+
+    private fun handleSetting(context: Context, text: String): String? {
+        val hasOff = text.contains("o'chir") || text.contains("ochir") || text.contains("o'chib") || text.contains("ochib")
+        val hasOn = text.contains("yoq") || text.contains("yoqing") || text.contains("yoqib")
+
+        if (!hasOff && !hasOn && !text.contains("sozlama") && !text.contains("nastroyka")) {
+            return null
+        }
+
+        val enable = hasOn && !hasOff
+
+        if (text.contains("chiroq") || text.contains("fonar") || text.contains("fleshka")) {
+            return toggleFlashlight(context, enable)
+        }
+
+        if (text.contains("wi-fi") || text.contains("wifi") || text.contains("vayfay") || text.contains("vay fay")) {
+            return toggleWifi(context, enable)
+        }
+
+        if (text.contains("bluetooth") || text.contains("blyutuz") || text.contains("blutus")) {
+            return toggleBluetooth(context, enable)
+        }
+
+        if (text.contains("ovozi o'chir") || text.contains("ovozi ochir") || text.contains("ovozsiz") || text.contains("jim")) {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            audio.ringerMode = if (enable) AudioManager.RINGER_MODE_NORMAL else AudioManager.RINGER_MODE_SILENT
+            return if (enable) "Ovoz yoqildi" else "Ovoz o'chirildi"
+        }
+
+        if (text.contains("mobil internet") || text.contains("mobilniy") || text.contains("internet")) {
+            openSettingScreen(context, Settings.ACTION_WIRELESS_SETTINGS)
+            return "Internet sozlamalari ochildi"
+        }
+
+        if (text.contains("aviarejim") || text.contains("samolyot") || text.contains("parvoz")) {
+            openSettingScreen(context, Settings.ACTION_AIRPLANE_MODE_SETTINGS)
+            return "Aviarejim sozlamalari ochildi"
+        }
+
+        if (text.contains("lokatsiya") || text.contains("joylashuv") || text.contains("gps")) {
+            openSettingScreen(context, Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            return "Joylashuv sozlamalari ochildi"
+        }
+
+        if (text.contains("hotspot") || text.contains("tarqat") || text.contains("modem")) {
+            openSettingScreen(context, Settings.ACTION_TETHER_SETTINGS)
+            return "Internet tarqatish sozlamalari ochildi"
+        }
+
+        if (text.contains("yorqinlik") || text.contains("ekran") || text.contains("qorong'i") || text.contains("qorong'u") || text.contains("burilish")) {
+            openSettingScreen(context, Settings.ACTION_DISPLAY_SETTINGS)
+            return "Ekran sozlamalari ochildi"
+        }
+
+        if (text.contains("batareya") || text.contains("quvvat") || text.contains("energiya")) {
+            openSettingScreen(context, Settings.ACTION_BATTERY_SAVER_SETTINGS)
+            return "Batareya sozlamalari ochildi"
+        }
+
+        if (text.contains("nfc")) {
+            openSettingScreen(context, Settings.ACTION_NFC_SETTINGS)
+            return "NFC sozlamalari ochildi"
+        }
+
+        if (text.contains("sozlama") || text.contains("nastroyka")) {
+            openSettingScreen(context, Settings.ACTION_SETTINGS)
+            return "Sozlamalar ochildi"
+        }
+
+        return null
+    }
+
+    private fun toggleFlashlight(context: Context, enable: Boolean): String {
+        return try {
+            val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val cameraId = cameraManager.cameraIdList.firstOrNull()
+                ?: return "Chiroq topilmadi"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                cameraManager.setTorchMode(cameraId, enable)
+                if (enable) "Chiroq yoqildi" else "Chiroq o'chirildi"
+            } else {
+                "Bu qurilmada chiroqni boshqarib bo'lmaydi"
+            }
+        } catch (_: Throwable) {
+            "Chiroqni o'zgartirib bo'lmadi"
+        }
+    }
+
+    private fun toggleWifi(context: Context, enable: Boolean): String {
+        return try {
+            val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                openSettingScreen(context, Settings.Panel.ACTION_WIFI)
+                "Wi-Fi paneli ochildi"
+            } else {
+                @Suppress("DEPRECATION")
+                wifiManager.isWifiEnabled = enable
+                if (enable) "Wi-Fi yoqildi" else "Wi-Fi o'chirildi"
+            }
+        } catch (_: Throwable) {
+            openSettingScreen(context, Settings.ACTION_WIFI_SETTINGS)
+            "Wi-Fi sozlamalari ochildi"
+        }
+    }
+
+    private fun toggleBluetooth(context: Context, enable: Boolean): String {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+            ) {
+                openSettingScreen(context, Settings.ACTION_BLUETOOTH_SETTINGS)
+                return "Bluetooth sozlamalari ochildi"
+            }
+
+            val adapter: BluetoothAdapter? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val mgr = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+                mgr.adapter
+            } else {
+                @Suppress("DEPRECATION")
+                BluetoothAdapter.getDefaultAdapter()
+            }
+
+            if (adapter == null) {
+                return "Bluetooth topilmadi"
+            }
+
+            if (enable) {
+                if (!adapter.isEnabled) {
+                    @Suppress("DEPRECATION")
+                    adapter.enable()
+                }
+                "Bluetooth yoqildi"
+            } else {
+                if (adapter.isEnabled) {
+                    @Suppress("DEPRECATION")
+                    adapter.disable()
+                }
+                "Bluetooth o'chirildi"
+            }
+        } catch (_: Throwable) {
+            openSettingScreen(context, Settings.ACTION_BLUETOOTH_SETTINGS)
+            "Bluetooth sozlamalari ochildi"
+        }
+    }
+
+    private fun openSettingScreen(context: Context, action: String) {
+        val intent = Intent(action).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: Throwable) {
+            val fallback = Intent(Settings.ACTION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(fallback)
+        }
     }
 
     private fun findAppEntry(lowerText: String): Pair<String, String>? {
