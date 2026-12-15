@@ -109,12 +109,12 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     private fun handleText(text: String) {
         if (text.isEmpty()) return
 
-        val wakeVariants = listOf("jarvis", "jarvis".replace("j", "ж"))
+        val wakeVariants = listOf("jarvis", "жarvis")
         val matchedWake = wakeVariants.firstOrNull { text.contains(it) }
 
         if (!waitingForCommand) {
             if (matchedWake != null) {
-                val rest = text.substringAfter(matchedWake, "").trim()
+                val rest = text.substringAfter(matchedWake).trim()
                 if (rest.isNotEmpty()) {
                     waitingForCommand = false
                     runCommand(rest)
@@ -126,7 +126,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         } else {
             waitingForCommand = false
             val cleanCmd = if (matchedWake != null) {
-                text.substringAfter(matchedWake, "").trim().ifEmpty { text }
+                text.substringAfter(matchedWake).trim().ifEmpty { text }
             } else {
                 text
             }
