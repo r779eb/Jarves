@@ -4,12 +4,8 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
-import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -20,30 +16,36 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import java.util.Locale
-import kotlin.math.abs
 
 class ListenService : Service(), TextToSpeech.OnInitListener {
 
-    private var audioRecord: AudioRecord? = null
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val handler = Handler(Looper.getMainLooper())
 
     @Volatile
-    private var isMonitoring = false
+    private var isServiceRunning = false
 
     @Volatile
     private var isRecognizingSpeech = false
 
     private var waitingForCommand = false
-    private var lastTriggerTime = 0L
+    private var lastProcessedText = ""
+    private var lastProcessedTime = 0L
+
+    private val restartRunnable = Runnable {
+        if (isServiceRunning && !isRecognizingSpeech) {
+            startContinuousListening()
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startAsForeground()
-        if (!isMonitoring) {
-            startMonitorLoop()
+        if (!isServiceRunning) {
+            isServiceRunning = true
+            scheduleNextListen(150L)
         }
         return START_STICKY
     }
@@ -58,13 +60,10 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         if (status == TextToSpeech.SUCCESS) {
             tts?.language = Locale("uz")
         }
-        startMonitorLoop()
-    }
-
-    private fun getSensitivityThreshold(): Double {
-        val saved = getSharedPreferences("jarvis_prefs", Context.MODE_PRIVATE)
-            .getInt("mic_threshold", 900)
-        return saved.toDouble()
+        if (!isServiceRunning) {
+            isServiceRunning = true
+        }
+        scheduleNextListen(200L)
     }
 
     private fun updateNotification(statusText: String) {
@@ -89,152 +88,114 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun startAsForeground() {
-        updateNotification("Jarvis faol")
+        updateNotification("Jarvis tinglamoqda")
     }
 
-
-    private fun startMonitorLoop() {
-        if (isMonitoring) return
-        isMonitoring = true
-
-        Thread {
-            val sampleRate = 16000
-            val channelConfig = AudioFormat.CHANNEL_IN_MONO
-            val audioFormat = AudioFormat.ENCODING_PCM_16BIT
-            val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
-            val bufSize = if (minBuf > 0) minBuf * 2 else 4096
-
-            try {
-                val recorder = AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
-                    sampleRate,
-                    channelConfig,
-                    audioFormat,
-                    bufSize
-                )
-                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                    recorder.release()
-                    isMonitoring = false
-                    return@Thread
-                }
-
-                audioRecord = recorder
-                recorder.startRecording()
-
-                val buffer = ShortArray(bufSize / 2)
-                var loudFrames = 0
-
-                while (isMonitoring) {
-                    if (isRecognizingSpeech) {
-                        loudFrames = 0
-                        Thread.sleep(200)
-                        continue
-                    }
-
-                    val readCount = recorder.read(buffer, 0, buffer.size)
-                    if (readCount > 0) {
-                        var sumAbs = 0L
-                        for (i in 0 until readCount) {
-                            sumAbs += abs(buffer[i].toInt())
-                        }
-                        val avgAmplitude = sumAbs.toDouble() / readCount.toDouble()
-
-                        if (avgAmplitude > getSensitivityThreshold()) {
-                            loudFrames++
-                        } else {
-                            loudFrames = 0
-                        }
-
-                        val now = System.currentTimeMillis()
-                        if (loudFrames >= 1 && now - lastTriggerTime > 3000L) {
-                            loudFrames = 0
-                            lastTriggerTime = now
-                            triggerSpeechRecognition()
-                        }
-                    }
-                    Thread.sleep(100)
-                }
-            } catch (_: Throwable) {
-            } finally {
-                try {
-                    audioRecord?.stop()
-                } catch (_: Throwable) {
-                }
-                try {
-                    audioRecord?.release()
-                } catch (_: Throwable) {
-                }
-                audioRecord = null
-                isMonitoring = false
-            }
-        }.start()
-    }
-
-    private fun triggerSpeechRecognition() {
-        handler.post {
-            if (isRecognizingSpeech) return@post
-            isRecognizingSpeech = true
-
-            try {
-                recognizer?.destroy()
-                recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-                recognizer?.setRecognitionListener(object : RecognitionListener {
-                    override fun onResults(results: Bundle?) {
-                        val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val text = list?.firstOrNull()?.lowercase(Locale.ROOT)?.trim() ?: ""
-                        if (text.isNotEmpty()) {
-                            handler.post { updateNotification(text) }
-                        }
-                        handleText(text)
-                        finishSpeechRecognition()
-                    }
-
-                    override fun onError(error: Int) {
-                        finishSpeechRecognition()
-                    }
-
-                    override fun onReadyForSpeech(params: Bundle?) { handler.post { updateNotification("Jarvis tinglamoqda") } }
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {}
-                    override fun onPartialResults(partialResults: Bundle?) {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uz-UZ")
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
-                }
-                recognizer?.startListening(intent)
-
-                handler.removeCallbacksAndMessages(null)
-                handler.postDelayed({
-                    if (isRecognizingSpeech) {
-                        finishSpeechRecognition()
-                    }
-                }, 10000L)
-            } catch (_: Throwable) {
-                finishSpeechRecognition()
-            }
+    private fun scheduleNextListen(delayMs: Long) {
+        handler.removeCallbacks(restartRunnable)
+        if (isServiceRunning) {
+            handler.postDelayed(restartRunnable, delayMs)
         }
     }
 
-    private fun finishSpeechRecognition() {
-        handler.removeCallbacksAndMessages(null)
+    private fun startContinuousListening() {
+        if (!isServiceRunning || isRecognizingSpeech) return
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            updateNotification("Nutq tanigich mavjud emas")
+            scheduleNextListen(2000L)
+            return
+        }
+
+        isRecognizingSpeech = true
+
+        try {
+            recognizer?.destroy()
+            recognizer = null
+
+            val sr = SpeechRecognizer.createSpeechRecognizer(this)
+            sr.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    updateNotification("Jarvis tinglamoqda")
+                }
+
+                override fun onBeginningOfSpeech() {
+                    updateNotification("Ovoz eshitilyapti...")
+                }
+
+                override fun onRmsChanged(rmsdB: Float) {}
+
+                override fun onBufferReceived(buffer: ByteArray?) {}
+
+                override fun onEndOfSpeech() {}
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    if (partial.isNotEmpty()) {
+                        updateNotification(partial)
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = list?.firstOrNull()?.lowercase(Locale.ROOT)?.trim().orEmpty()
+                    if (text.isNotEmpty()) {
+                        updateNotification(text)
+                        handleText(text)
+                    }
+                    recycleRecognizerAndRestart(500L)
+                }
+
+                override fun onError(error: Int) {
+                    recycleRecognizerAndRestart(650L)
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uz-UZ")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
+            }
+
+            recognizer = sr
+            sr.startListening(intent)
+        } catch (_: Throwable) {
+            recycleRecognizerAndRestart(1000L)
+        }
+    }
+
+    private fun recycleRecognizerAndRestart(delayMs: Long) {
+        isRecognizingSpeech = false
         try {
             recognizer?.cancel()
+        } catch (_: Throwable) {
+        }
+        try {
             recognizer?.destroy()
         } catch (_: Throwable) {
         }
         recognizer = null
-        isRecognizingSpeech = false
+        scheduleNextListen(delayMs)
     }
 
-    private fun handleText(text: String) {
+    private fun handleText(rawText: String) {
+        val text = rawText.trim()
         if (text.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        if (text == lastProcessedText && now - lastProcessedTime < 1800L) {
+            return
+        }
+        lastProcessedText = text
+        lastProcessedTime = now
 
         val hasWake = text.contains("jarvis") || text.contains("жarvis")
         if (!waitingForCommand) {
@@ -274,17 +235,15 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
-        isMonitoring = false
+        isServiceRunning = false
+        isRecognizingSpeech = false
         handler.removeCallbacksAndMessages(null)
         try {
+            recognizer?.cancel()
             recognizer?.destroy()
         } catch (_: Throwable) {
         }
-        try {
-            audioRecord?.stop()
-            audioRecord?.release()
-        } catch (_: Throwable) {
-        }
+        recognizer = null
         tts?.shutdown()
         super.onDestroy()
     }
