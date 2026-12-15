@@ -5,7 +5,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.view.accessibility.AccessibilityNodeInfo
 import java.util.Locale
 
 object Closer {
@@ -60,13 +63,49 @@ object Closer {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            return "$displayName sozlamalari ochildi, yopish tugmasini bosing"
+
+            val handler = Handler(Looper.getMainLooper())
+            handler.postDelayed({
+                clickButtonByKeywords(listOf("majburiy", "to'xtat", "toxtat", "force stop", "остановить"))
+            }, 900L)
+            handler.postDelayed({
+                clickButtonByKeywords(listOf("ok", "ha", "to'xtat", "toxtat", "force stop", "остановить"))
+            }, 1600L)
+
+            return "$displayName yopilyapti"
         }
 
         val settingsIntent = Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(settingsIntent)
-        return "$displayName topilmadi, ilovalar ro'yxati ochildi"
+        return "$displayName topilmadi"
+    }
+
+    private fun clickButtonByKeywords(keywords: List<String>) {
+        val root = JarvisAccessibilityService.instance?.rootInActiveWindow ?: return
+        val node = findClickableByText(root, keywords) ?: return
+        var current: AccessibilityNodeInfo? = node
+        while (current != null) {
+            if (current.isClickable) {
+                current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                return
+            }
+            current = current.parent
+        }
+    }
+
+    private fun findClickableByText(node: AccessibilityNodeInfo?, keywords: List<String>): AccessibilityNodeInfo? {
+        if (node == null) return null
+        val text = norm(node.text?.toString() ?: "")
+        val desc = norm(node.contentDescription?.toString() ?: "")
+        if (keywords.any { text.contains(it) || desc.contains(it) }) {
+            return node
+        }
+        for (i in 0 until node.childCount) {
+            val found = findClickableByText(node.getChild(i), keywords)
+            if (found != null) return found
+        }
+        return null
     }
 }

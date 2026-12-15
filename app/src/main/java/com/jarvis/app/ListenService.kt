@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat
@@ -39,6 +40,14 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startAsForeground()
+        if (!isMonitoring) {
+            startMonitorLoop()
+        }
+        return START_STICKY
+    }
+
     override fun onCreate() {
         super.onCreate()
         startAsForeground()
@@ -52,6 +61,12 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         startMonitorLoop()
     }
 
+    private fun getSensitivityThreshold(): Double {
+        val saved = getSharedPreferences("jarvis_prefs", Context.MODE_PRIVATE)
+            .getInt("mic_threshold", 1400)
+        return saved.toDouble()
+    }
+
     private fun startAsForeground() {
         val channelId = "jarvis_channel"
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -61,7 +76,8 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             )
         }
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("Jarvis tinglayapti")
+            .setContentTitle("Jarvis faol")
+            .setContentText("Buyruq kutilyapti")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -117,7 +133,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                         }
                         val avgAmplitude = sumAbs.toDouble() / readCount.toDouble()
 
-                        if (avgAmplitude > 1400.0) {
+                        if (avgAmplitude > getSensitivityThreshold()) {
                             loudFrames++
                         } else {
                             loudFrames = 0
@@ -214,7 +230,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             if (hasWake) {
                 val rest = text.substringAfter("jarvis").substringAfter("жarvis").trim()
                 if (rest.isNotEmpty() && rest != text) {
-                    runCommand(rest)
+                    runCommandAsync(rest)
                 } else {
                     waitingForCommand = true
                     speak("Eshitaman")
@@ -222,19 +238,21 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             }
         } else {
             waitingForCommand = false
-            runCommand(text)
+            runCommandAsync(text)
         }
     }
 
-    private fun runCommand(command: String) {
-        try {
-            val answer = CommandRunner.run(this, command)
-            if (answer.isNotEmpty()) {
-                speak(answer)
+    private fun runCommandAsync(command: String) {
+        Thread {
+            try {
+                val answer = CommandRunner.run(this, command)
+                if (answer.isNotEmpty()) {
+                    handler.post { speak(answer) }
+                }
+            } catch (_: Throwable) {
+                handler.post { speak("Buyruqni bajarishda xato bo'ldi") }
             }
-        } catch (_: Throwable) {
-            speak("Buyruqni bajarishda xato bo'ldi")
-        }
+        }.start()
     }
 
     private fun speak(text: String) {

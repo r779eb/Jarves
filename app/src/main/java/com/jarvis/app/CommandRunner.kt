@@ -12,11 +12,13 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.KeyEvent
@@ -50,14 +52,14 @@ object CommandRunner {
         val text = command.lowercase(Locale.ROOT).trim()
 
         if (text.contains("videoni to'xtat") || text.contains("videoni toxtat") ||
-            text.contains("pauza") || text.contains("to'xtat") || text.contains("toxtat")
+            text.contains("pauza") || text == "to'xtat" || text == "toxtat"
         ) {
             sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
             return ""
         }
 
         if (text.contains("davom ettir") || text.contains("videoni qo'y") ||
-            text.contains("videoni qoy") || text.contains("qo'y") || text.contains("qoy")
+            text.contains("videoni qoy") || text == "qo'y" || text == "qoy"
         ) {
             sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY)
             return ""
@@ -75,6 +77,20 @@ object CommandRunner {
             audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
             audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0)
             return ""
+        }
+
+        if (text.contains("zaryad") || text.contains("quvvat") || text.contains("batareya necha")) {
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            return if (level in 1..100) "Quvvat $level foiz" else "Quvvat darajasini aniqlab bo'lmadi"
+        }
+
+        if (text.contains("budilnik")) {
+            return handleAlarm(context, text)
+        }
+
+        if (text.contains("taymer") || text.contains("eslat")) {
+            return handleTimer(context, text)
         }
 
         val settingResult = handleSetting(context, text)
@@ -150,6 +166,16 @@ object CommandRunner {
             }
         }
 
+        if (text.contains("yop")) {
+            val target = text
+                .replace("ilovani yop", "")
+                .replace("yopib tashla", "")
+                .replace("yop", "")
+                .replace("ni", "")
+                .trim()
+            return Closer.closeApp(context, target)
+        }
+
         if (text.contains("och") || text.contains("kir")) {
             if (matchedApp != null) {
                 val intent = context.packageManager.getLaunchIntentForPackage(matchedApp.second)
@@ -162,7 +188,57 @@ object CommandRunner {
             }
         }
 
-        return "Buyruqni tushunmadim"
+        return AiAssistant.ask(context, command)
+    }
+
+    private fun handleAlarm(context: Context, text: String): String {
+        val nums = Regex("\\d+").findAll(text).map { it.value.toInt() }.toList()
+        if (nums.isEmpty()) {
+            val intent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            return "Budilniklar ochildi"
+        }
+        val hour = nums[0].coerceIn(0, 23)
+        val minute = if (nums.size > 1) nums[1].coerceIn(0, 59) else 0
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, hour)
+            putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            putExtra(AlarmClock.EXTRA_MESSAGE, "Jarvis budilnik")
+            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(intent)
+            String.format(Locale.getDefault(), "%02d:%02d ga budilnik qo'yildi", hour, minute)
+        } catch (_: Throwable) {
+            "Budilnik qo'yib bo'lmadi"
+        }
+    }
+
+    private fun handleTimer(context: Context, text: String): String {
+        val num = Regex("\\d+").find(text)?.value?.toIntOrNull()
+            ?: return "Necha daqiqaga taymer qo'yay?"
+        val seconds = if (text.contains("soniya") || text.contains("sekund")) {
+            num
+        } else if (text.contains("soat")) {
+            num * 3600
+        } else {
+            num * 60
+        }
+        val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+            putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            putExtra(AlarmClock.EXTRA_MESSAGE, "Jarvis taymer")
+            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(intent)
+            "Taymer ishga tushirildi"
+        } catch (_: Throwable) {
+            "Taymerni ishga tushirib bo'lmadi"
+        }
     }
 
     private fun handleSetting(context: Context, text: String): String? {
