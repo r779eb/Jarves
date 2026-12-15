@@ -237,6 +237,36 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun runCommandAsync(command: String) {
+        val lower = command.lowercase(Locale.ROOT).trim()
+        val isAiLikely = !(
+            lower.contains("och") || lower.contains("kir") || lower.contains("yop") ||
+            lower.contains("qidir") || lower.contains("qo'ng'iroq") || lower.contains("qongiroq") ||
+            lower.contains("telefon qil") || lower.contains("zvonok") || lower.contains("xabar") ||
+            lower.contains("sms") || lower.contains("budilnik") || lower.contains("taymer") ||
+            lower.contains("eslat") || lower.contains("zaryad") || lower.contains("quvvat") ||
+            lower.contains("batareya") || lower.contains("sana") || lower.contains("bugun") ||
+            lower.contains("soat") || lower.contains("vaqt") || lower.contains("to'xtat") ||
+            lower.contains("toxtat") || lower.contains("pauza") || lower.contains("davom ettir") ||
+            lower.contains("qo'y") || lower.contains("qoy") || lower.contains("ovoz") ||
+            lower.contains("sekinroq") || lower.contains("orqaga") || lower.contains("bosh ekran") ||
+            lower.contains("uyga") || lower.contains("pastga") || lower.contains("tepaga") ||
+            lower.contains("keyingi video") || lower.contains("o'tkaz")
+        )
+
+        if (isAiLikely) {
+            Thread {
+                try {
+                    val answer = AiAssistant.ask(this, command)
+                    if (answer.isNotEmpty()) {
+                        handler.post { speak(answer) }
+                    }
+                } catch (_: Throwable) {
+                    handler.post { speak("Internet yoki AI bilan bog'lanishda xato bo'ldi") }
+                }
+            }.start()
+            return
+        }
+
         handler.post {
             try {
                 val answer = CommandRunner.run(this, command)

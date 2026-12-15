@@ -231,8 +231,11 @@ object CommandRunner {
     private fun launchPackageReliably(context: Context, pkg: String): Boolean {
         try {
             val direct = context.packageManager.getLaunchIntentForPackage(pkg)
-            if (direct != null && startIntentSafely(context, direct)) {
-                return true
+            if (direct != null) {
+                direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                if (startIntentSafely(context, direct)) {
+                    return true
+                }
             }
         } catch (_: Throwable) {
         }
@@ -254,6 +257,7 @@ object CommandRunner {
                 val compIntent = Intent(Intent.ACTION_MAIN).apply {
                     addCategory(Intent.CATEGORY_LAUNCHER)
                     component = comp
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }
                 if (startIntentSafely(context, compIntent)) {
                     return true
