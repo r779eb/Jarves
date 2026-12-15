@@ -38,8 +38,9 @@ object AiAssistant {
             } else {
                 askGroq(apiKey, question)
             }
-        } catch (_: Throwable) {
-            "Internet yoki AI bilan bog'lanishda xato bo'ldi"
+        } catch (e: Throwable) {
+            val detail = e.message?.take(80) ?: e.javaClass.simpleName
+            "AI xato: ${e.javaClass.simpleName}: $detail"
         }
     }
 
