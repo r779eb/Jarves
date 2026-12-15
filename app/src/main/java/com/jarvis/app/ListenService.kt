@@ -28,7 +28,6 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     private val channelId = "jarvis_channel"
     private val wake = listOf("jarvis", "jarvi", "xarvis", "harvis", "yarvis", "jarves")
     private val streams = listOf(
-        AudioManager.STREAM_MUSIC,
         AudioManager.STREAM_NOTIFICATION,
         AudioManager.STREAM_SYSTEM
     )

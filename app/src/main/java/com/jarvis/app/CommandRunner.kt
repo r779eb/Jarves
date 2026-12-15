@@ -39,7 +39,7 @@ object CommandRunner {
         "musiqa" to "music", "xabarlar" to "messages"
     )
 
-    private class AppInfo(val title: String, val key: String, val pkg: String)
+    class AppInfo(val title: String, val key: String, val pkg: String)
 
     private fun latin(s: String): String {
         val sb = StringBuilder()
@@ -47,7 +47,7 @@ object CommandRunner {
         return sb.toString()
     }
 
-    private fun norm(s: String): String = latin(s).filter { it.isLetterOrDigit() }
+    fun norm(s: String): String = latin(s).filter { it.isLetterOrDigit() }
 
     private fun granted(context: Context, perm: String): Boolean =
         ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
@@ -67,7 +67,7 @@ object CommandRunner {
         return launch(context, Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
     }
 
-    private fun installedApps(context: Context): List<AppInfo> {
+    fun installedApps(context: Context): List<AppInfo> {
         val pm = context.packageManager
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val out = ArrayList<AppInfo>()
@@ -154,6 +154,9 @@ object CommandRunner {
             return call(context, rest)
         }
 
+        if (has("yop", "zakroy", "zakry", "close")) {
+            return Closer.close(context, text)
+        }
         if (has("orqaga", "nazad", "back")) {
             service?.goBack()
             return if (service == null) "Maxsus imkoniyatlar yoqilmagan" else ""
@@ -162,7 +165,7 @@ object CommandRunner {
             service?.goHome()
             return if (service == null) "Maxsus imkoniyatlar yoqilmagan" else ""
         }
-        if (has("pastga", "keyingi", "next", "dalshe", "skrol", "otkaz", "utkaz", "o'tkaz")) {
+        if (has("pastga", "keyingi", "next", "dalshe", "skrol", "otkaz", "utkaz", "o'tkaz", "o'tka", "utka", "otka", "svayp", "keyingisi")) {
             service?.swipeUp()
             return if (service == null) "Maxsus imkoniyatlar yoqilmagan" else ""
         }

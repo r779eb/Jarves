@@ -11,12 +11,23 @@ class JarvisAccessibilityService : AccessibilityService() {
         var instance: JarvisAccessibilityService? = null
     }
 
+    var foregroundPackage: String? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        val low = pkg.lowercase()
+        if (pkg == packageName || low.contains("systemui") || low.contains("launcher") ||
+            low.contains("inputmethod") || low.contains("keyboard") ||
+            low.startsWith("com.google.android.googlequicksearchbox")) return
+        foregroundPackage = pkg
+    }
 
     override fun onInterrupt() {}
 
