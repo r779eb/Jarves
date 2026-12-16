@@ -15,6 +15,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
 class ListenService : Service(), TextToSpeech.OnInitListener {
@@ -30,9 +31,21 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     private var isRecognizingSpeech = false
 
     private var foregroundStarted = false
-    private var waitingForCommand = false
+    private var conversationUntil = 0L
     private var lastProcessedText = ""
     private var lastProcessedTime = 0L
+
+    @Volatile
+    private var useRussianVoice = false
+
+    @Volatile
+    private var speaking = false
+
+    @Volatile
+    private var speakStart = 0L
+
+    @Volatile
+    private var lastSpeakEnd = 0L
 
     private val restartRunnable = Runnable {
         if (isServiceRunning) {
@@ -61,10 +74,46 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale("uz")
+            chooseVoice()
         }
         if (isServiceRunning && !isRecognizingSpeech) {
             scheduleNextListen(250L)
+        }
+    }
+
+    private fun chooseVoice() {
+        val engine = tts ?: return
+        try {
+            val uz = engine.isLanguageAvailable(Locale("uz"))
+            if (uz >= TextToSpeech.LANG_AVAILABLE) {
+                engine.setLanguage(Locale("uz"))
+                useRussianVoice = false
+            } else {
+                val ru = engine.isLanguageAvailable(Locale("ru"))
+                if (ru >= TextToSpeech.LANG_AVAILABLE) {
+                    engine.setLanguage(Locale("ru"))
+                    useRussianVoice = true
+                }
+            }
+            engine.setSpeechRate(0.9f)
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    speaking = true
+                    speakStart = System.currentTimeMillis()
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    speaking = false
+                    lastSpeakEnd = System.currentTimeMillis()
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    speaking = false
+                    lastSpeakEnd = System.currentTimeMillis()
+                }
+            })
+        } catch (_: Throwable) {
         }
     }
 
@@ -208,69 +257,85 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         scheduleNextListen(delayMs)
     }
 
+    private val wakeRegex = Regex(
+        "(jarvis|jarviz|djarvis|djarviz|yarvis|charvis|жарвис|жарвиз|джарвис|джарвиз|ярвис|харвис)"
+    )
+
     private fun handleText(rawText: String) {
-        val text = rawText.trim()
+        val text = UzTranslit.normalizeApostrophes(rawText).lowercase(Locale.ROOT).trim()
         if (text.isEmpty()) return
 
         val now = System.currentTimeMillis()
+
+        // Jarvisning o'z ovozini buyruq deb qabul qilmaslik uchun
+        val busy = speaking && now - speakStart < 20000L
+        if (busy || now - lastSpeakEnd < 1200L) return
+
         if (text == lastProcessedText && now - lastProcessedTime < 1800L) {
             return
         }
         lastProcessedText = text
         lastProcessedTime = now
 
-        val hasWake = text.contains("jarvis") || text.contains("жarvis")
-        if (!waitingForCommand) {
-            if (hasWake) {
-                val rest = text.substringAfter("jarvis").substringAfter("жarvis").trim()
-                if (rest.isNotEmpty() && rest != text) {
-                    runCommandAsync(rest)
-                } else {
-                    waitingForCommand = true
-                    speak("Eshitaman")
-                }
+        val match = wakeRegex.find(text)
+        if (match != null) {
+            val rest = text.substring(match.range.last + 1)
+                .trim()
+                .trimStart(',', '.', '!', '?', ':', ' ')
+                .trim()
+            conversationUntil = now + 20000L
+            if (rest.isNotEmpty()) {
+                runCommandAsync(rest)
+            } else {
+                speak("Eshitaman")
             }
-        } else {
-            waitingForCommand = false
+        } else if (now < conversationUntil && isKnownCommand(text)) {
+            // "Jarvis" deganidan keyin 20 soniya ichida tanish buyruqlar so'zsiz ham ishlaydi
+            conversationUntil = now + 20000L
             runCommandAsync(text)
         }
     }
 
+    private val knownWords = listOf(
+        "och", "kir", "yop", "qidir", "qo'ng'iroq", "qongiroq", "telefon qil", "zvonok",
+        "xabar", "sms", "budilnik", "taymer", "eslat", "zaryad", "quvvat", "batareya",
+        "sana", "bugun", "soat", "vaqt", "to'xtat", "toxtat", "pauza", "davom ettir",
+        "qo'y", "qoy", "ovoz", "sekinroq", "orqaga", "bosh ekran", "uyga", "pastga",
+        "tepaga", "keyingi video", "o'tkaz", "chiroq", "fonar", "wifi", "wi-fi", "bluetooth",
+        "yoq", "o'chir", "ochir", "sozlama", "nastroyka"
+    )
+
+    private fun isKnownCommand(lower: String): Boolean {
+        return knownWords.any { lower.contains(it) }
+    }
+
+    private fun askAiAsync(command: String) {
+        Thread {
+            try {
+                val answer = AiAssistant.ask(this, command)
+                if (answer.isNotEmpty()) {
+                    handler.post { speak(answer) }
+                }
+            } catch (_: Throwable) {
+                handler.post { speak("Internet yoki AI bilan bog'lanishda xato bo'ldi") }
+            }
+        }.start()
+    }
+
     private fun runCommandAsync(command: String) {
         val lower = command.lowercase(Locale.ROOT).trim()
-        val isAiLikely = !(
-            lower.contains("och") || lower.contains("kir") || lower.contains("yop") ||
-            lower.contains("qidir") || lower.contains("qo'ng'iroq") || lower.contains("qongiroq") ||
-            lower.contains("telefon qil") || lower.contains("zvonok") || lower.contains("xabar") ||
-            lower.contains("sms") || lower.contains("budilnik") || lower.contains("taymer") ||
-            lower.contains("eslat") || lower.contains("zaryad") || lower.contains("quvvat") ||
-            lower.contains("batareya") || lower.contains("sana") || lower.contains("bugun") ||
-            lower.contains("soat") || lower.contains("vaqt") || lower.contains("to'xtat") ||
-            lower.contains("toxtat") || lower.contains("pauza") || lower.contains("davom ettir") ||
-            lower.contains("qo'y") || lower.contains("qoy") || lower.contains("ovoz") ||
-            lower.contains("sekinroq") || lower.contains("orqaga") || lower.contains("bosh ekran") ||
-            lower.contains("uyga") || lower.contains("pastga") || lower.contains("tepaga") ||
-            lower.contains("keyingi video") || lower.contains("o'tkaz")
-        )
 
-        if (isAiLikely) {
-            Thread {
-                try {
-                    val answer = AiAssistant.ask(this, command)
-                    if (answer.isNotEmpty()) {
-                        handler.post { speak(answer) }
-                    }
-                } catch (_: Throwable) {
-                    handler.post { speak("Internet yoki AI bilan bog'lanishda xato bo'ldi") }
-                }
-            }.start()
+        if (!isKnownCommand(lower)) {
+            askAiAsync(command)
             return
         }
 
         handler.post {
             try {
                 val answer = CommandRunner.run(this, command)
-                if (answer.isNotEmpty()) {
+                if (answer == CommandRunner.NEEDS_AI) {
+                    askAiAsync(command)
+                } else if (answer.isNotEmpty()) {
                     speak(answer)
                 }
             } catch (_: Throwable) {
@@ -280,10 +345,10 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun speak(text: String) {
-        if (text.isNotEmpty()) {
-            updateNotification(text)
-        }
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis")
+        if (text.isEmpty()) return
+        updateNotification(text)
+        val toSay = if (useRussianVoice) UzTranslit.toCyrillic(text) else text
+        tts?.speak(toSay, TextToSpeech.QUEUE_FLUSH, null, "jarvis")
     }
 
     override fun onDestroy() {

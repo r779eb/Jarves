@@ -30,9 +30,12 @@ import java.util.Locale
 
 object CommandRunner {
 
+    const val NEEDS_AI = "__NEEDS_AI__"
+    private const val NEED_ACCESSIBILITY = "Accessibility yoqilmagan. Sozlamalardan Assistant01 ni yoqing"
+
     private val apps = mapOf(
-        "gemini" to "com.google.android.apps.gemini",
-        "jemini" to "com.google.android.apps.gemini",
+        "gemini" to "com.google.android.apps.bard",
+        "jemini" to "com.google.android.apps.bard",
         "chatgpt" to "com.openai.chatgpt",
         "chat gpt" to "com.openai.chatgpt",
         "instagram" to "com.instagram.android",
@@ -50,7 +53,7 @@ object CommandRunner {
     )
 
     fun run(context: Context, command: String): String {
-        val text = command.lowercase(Locale.ROOT).trim()
+        val text = UzTranslit.normalizeApostrophes(command).lowercase(Locale.ROOT).trim()
 
         if (text.contains("videoni to'xtat") || text.contains("videoni toxtat") ||
             text.contains("pauza") || text == "to'xtat" || text == "toxtat"
@@ -110,22 +113,26 @@ object CommandRunner {
         }
 
         if (text.contains("orqaga")) {
-            JarvisAccessibilityService.instance?.goBack()
+            val svc = JarvisAccessibilityService.instance ?: return NEED_ACCESSIBILITY
+            svc.goBack()
             return ""
         }
 
         if (text.contains("bosh ekran") || text.contains("uyga")) {
-            JarvisAccessibilityService.instance?.goHome()
+            val svc = JarvisAccessibilityService.instance ?: return NEED_ACCESSIBILITY
+            svc.goHome()
             return ""
         }
 
         if (text.contains("pastga") || text.contains("keyingi video") || text.contains("o'tkaz")) {
-            JarvisAccessibilityService.instance?.swipeUp()
+            val svc = JarvisAccessibilityService.instance ?: return NEED_ACCESSIBILITY
+            svc.swipeUp()
             return ""
         }
 
         if (text.contains("tepaga")) {
-            JarvisAccessibilityService.instance?.swipeDown()
+            val svc = JarvisAccessibilityService.instance ?: return NEED_ACCESSIBILITY
+            svc.swipeDown()
             return ""
         }
 
@@ -168,6 +175,7 @@ object CommandRunner {
         }
 
         if (text.contains("yop")) {
+            if (JarvisAccessibilityService.instance == null) return NEED_ACCESSIBILITY
             val target = text
                 .replace("ilovani yop", "")
                 .replace("yopib tashla", "")
@@ -208,9 +216,14 @@ object CommandRunner {
 
                 return matchedApp.first + " o'rnatilmagan"
             }
+
+            val installed = Closer.findInstalledApp(context, text)
+            if (installed != null && launchPackageReliably(context, installed.second)) {
+                return installed.first + " ochilyapti"
+            }
         }
 
-        return AiAssistant.ask(context, command)
+        return NEEDS_AI
     }
 
     private fun startIntentSafely(context: Context, intent: Intent): Boolean {

@@ -43,6 +43,13 @@ object Closer {
         }
     }
 
+    fun findInstalledApp(context: Context, spokenText: String): Pair<String, String>? {
+        val spoken = norm(spokenText)
+        return installedApps(context)
+            .filter { (label, _) -> norm(label).length >= 3 && spoken.contains(norm(label)) }
+            .maxByOrNull { (label, _) -> norm(label).length }
+    }
+
     fun closeApp(context: Context, rawTarget: String): String {
         val targetNorm = norm(rawTarget)
         if (targetNorm.isEmpty()) {
