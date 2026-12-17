@@ -125,8 +125,7 @@ object DigitalTwinWorkspace {
         val done = list.filter { it.status == "done" }
 
         val sb = StringBuilder()
-        sb.append("Loyihalar hisoboti: faol ${active.size}, to'xtatilgan ${paused.size}, yakunlangan ${done.size}.
-")
+        sb.append("Loyihalar hisoboti: faol ${active.size}, to'xtatilgan ${paused.size}, yakunlangan ${done.size}.\n")
         val unfinished = active + paused
         if (unfinished.isNotEmpty()) {
             val top = unfinished.first()

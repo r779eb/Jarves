@@ -154,7 +154,7 @@ object DigitalMemory {
         if (items.isEmpty()) return query
 
         val tokens = query.lowercase(Locale.ROOT)
-            .split(Regex("[^\p{L}\p{N}_]+"))
+            .split(Regex("[^\\p{L}\\p{N}_]+"))
             .filter { it.length >= 3 }
 
         val matched = if (tokens.isEmpty()) {
@@ -171,14 +171,11 @@ object DigitalMemory {
         }
 
         val sb = StringBuilder()
-        sb.append("Foydalanuvchi xotirasidan tegishli ma'lumotlar:
-")
+        sb.append("Foydalanuvchi xotirasidan tegishli ma'lumotlar:\n")
         for (m in matched) {
-            sb.append("- [${m.title}] ${m.content}
-")
+            sb.append("- [${m.title}] ${m.content}\n")
         }
-        sb.append("
-So'rov: ").append(query)
+        sb.append("\nSo'rov: ").append(query)
         return sb.toString()
     }
 }
