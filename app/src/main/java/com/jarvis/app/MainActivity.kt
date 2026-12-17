@@ -250,4 +250,31 @@ class MainActivity : Activity() {
         }
         return sb.toString()
     }
+
+    private fun formatTasksAndTips(context: Context): String {
+        val tasks = LifeManagerStore.getAll(context)
+        val tips = LifeManagerStore.getPredictions(context)
+        val sb = StringBuilder()
+        sb.append("\nTavsiya/Ogohlantirish: ").append(tips.firstOrNull().orEmpty()).append("\n")
+        if (tasks.isEmpty()) {
+            sb.append("Vazifalar yo'q.\n")
+        } else {
+            sb.append("Vazifalar (${tasks.size}):\n")
+            for (t in tasks.take(8)) {
+                val mark = if (t.done) "[x]" else "[ ]"
+                sb.append("$mark ${t.title} (${t.category})\n")
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun formatRulesText(rules: List<AutomationRule>): String {
+        if (rules.isEmpty()) return "\nAvtomatlashtirish qoidalari yo'q."
+        val sb = StringBuilder("\nQoidalar (${rules.size}):\n")
+        for (r in rules.take(8)) {
+            val state = if (r.enabled) "ON" else "OFF"
+            sb.append("[$state] ${r.triggerKeyword} -> ${r.actionSummary}\n")
+        }
+        return sb.toString()
+    }
 }
