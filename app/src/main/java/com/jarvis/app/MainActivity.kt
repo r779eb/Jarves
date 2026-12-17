@@ -277,4 +277,14 @@ class MainActivity : Activity() {
         }
         return sb.toString()
     }
+
+    private fun formatProjectsText(context: Context): String {
+        val projects = DigitalTwinWorkspace.getProjects(context)
+        val report = DigitalTwinWorkspace.buildSummaryReport(context)
+        val sb = StringBuilder("\n$report\n")
+        for (p in projects.take(6)) {
+            sb.append("• [${p.status}] ${p.name} -> ${p.nextStep}\n")
+        }
+        return sb.toString()
+    }
 }
