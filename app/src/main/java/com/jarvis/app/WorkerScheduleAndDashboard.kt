@@ -35,4 +35,9 @@ object WorkerScheduleAndDashboard {
     if (files.isEmpty()) return "Tayyorlangan/biriktirilgan fayllar yo'q."
     return "Fayllar (\${files.size}): " + files.joinToString(", ") { java.io.File(it.outputFilePath).name }
   }
+  fun buildConnectedPlatformsReport(context: android.content.Context): String {
+    val list = WorkerDiscoveryAndAudit.getPlatforms(context)
+    if (list.isEmpty()) return "Ulangan platformalar hali yo'q."
+    return "Platformalar (${list.size}): " + list.joinToString(" | ") { "\${it.name} [\${if (it.connected) "ULANGAN" else "UZILGAN"}]" }
+  }
 }
