@@ -287,4 +287,13 @@ class MainActivity : Activity() {
         }
         return sb.toString()
     }
+
+    private fun formatAgentAndFeedbackText(context: Context): String {
+        val pending = UniversalActionAgent.getPending(context)
+        val pLine = if (pending != null) "Kutilayotgan amal: ${pending.target}" else "Kutilayotgan amal yo'q."
+        val lastLog = UniversalActionAgent.getAuditLog(context).firstOrNull()
+        val lLine = if (lastLog != null) "Oxirgi amal: [${lastLog.status}] ${lastLog.target}" else "Amal jurnali bo'sh."
+        val qLine = SelfImprovementFeedbackLoop.buildQualityReport(context)
+        return "\n$pLine\n$lLine\n$qLine\n"
+    }
 }
