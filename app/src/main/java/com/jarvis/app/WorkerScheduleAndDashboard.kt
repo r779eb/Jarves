@@ -1,0 +1,22 @@
+package com.jarvis.app
+import android.content.Context
+object WorkerScheduleAndDashboard {
+  fun buildDailyCheckReport(context: Context): String {
+    val tasks = AutonomousWorkerStore.getTasks(context)
+    val open = tasks.filter { it.status != WorkerStatus.COMPLETED }
+    val urgent = open.filter { it.deadline.isNotBlank() }
+    return "Kunlik tekshiruv: jami=${tasks.size}, ochiq=${open.size}, muddatli=${urgent.size}."
+  }
+  fun buildWeeklySummary(context: Context): String {
+    val tasks = AutonomousWorkerStore.getTasks(context)
+    val done = tasks.count { it.status == WorkerStatus.COMPLETED }
+    val failed = tasks.count { it.status == WorkerStatus.FAILED }
+    val auditCount = WorkerDiscoveryAndAudit.getAudit(context).size
+    return "Haftalik hisobot: bajarilgan=$done, xato=$failed, audit yozuvlari=$auditCount."
+  }
+  fun buildTaskDetailsList(context: Context): String {
+    val tasks = AutonomousWorkerStore.getTasks(context).take(10)
+    if (tasks.isEmpty()) return "Autonomous Worker vazifalari hali yo'q."
+    return tasks.joinToString("\n") { "[\${it.status}] \${it.title} | Platforma=\${it.platformId} | Muddat=\${it.deadline.ifBlank { \"-\" }} | Fayl=\${it.outputFilePath.substringAfterLast('/').ifBlank { \"-\" }} | Xato=\${it.lastError.ifBlank { \"-\" }}" }
+  }
+}
