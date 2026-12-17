@@ -38,7 +38,7 @@ object WorkerScheduleAndDashboard {
   fun buildConnectedPlatformsReport(context: android.content.Context): String {
     val list = WorkerDiscoveryAndAudit.getPlatforms(context)
     if (list.isEmpty()) return "Ulangan platformalar hali yo'q."
-    return "Platformalar (${list.size}): " + list.joinToString(" | ") { "\${it.name} [\${if (it.connected) "ULANGAN" else "UZILGAN"}]" }
+    return "Platformalar (${list.size}): " + list.joinToString(" | ") { "${it.name} [${if (it.connected) "ULANGAN" else "UZILGAN"}]" }
   }
   fun buildPlayStoreReadinessReport(context: android.content.Context): String {
     val platforms = WorkerDiscoveryAndAudit.getPlatforms(context).count { it.connected }
