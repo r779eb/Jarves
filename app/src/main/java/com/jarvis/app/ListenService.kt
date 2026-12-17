@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -35,6 +36,15 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     private var lastProcessedText = ""
     private var lastProcessedTime = 0L
 
+    // Tinglash sessiyasi holati (shovqinda mikrofon yopilmay qolmasligi uchun)
+    private var sessionId = 0
+    private var sessionStart = 0L
+    private var speechStart = 0L
+    private var lastPartial = ""
+    private var lastPartialChange = 0L
+    private var stopRequestedAt = 0L
+    private var lastListenGap = 0.0
+
     @Volatile
     private var useRussianVoice = false
 
@@ -50,6 +60,44 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     private val restartRunnable = Runnable {
         if (isServiceRunning) {
             startContinuousListening()
+        }
+    }
+
+    // Har 0.4 soniyada tekshiradi: matn 1.5 soniya o'zgarmasa, gap 8 soniyadan oshsa
+    // yoki sessiya 15 soniyadan oshsa, tinglashni majburan tugatadi.
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (!isServiceRunning || !isRecognizingSpeech) return
+            val now = SystemClock.elapsedRealtime()
+            if (stopRequestedAt != 0L) {
+                if (now - stopRequestedAt > 2500L) {
+                    finishWithPartial()
+                    return
+                }
+            } else {
+                val stable = lastPartial.isNotEmpty() && now - lastPartialChange > 1500L
+                val speechTooLong = speechStart != 0L && now - speechStart > 8000L
+                val sessionTooLong = now - sessionStart > 15000L
+                if (stable || speechTooLong || sessionTooLong) {
+                    stopRequestedAt = now
+                    if (speechTooLong || sessionTooLong) {
+                        updateNotification("Shovqin ko'p, tinglash tugatildi")
+                    }
+                    try {
+                        recognizer?.stopListening()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            handler.postDelayed(this, 400L)
+        }
+    }
+
+    private fun finishWithPartial() {
+        val text = lastPartial
+        recycleRecognizerAndRestart(300L)
+        if (text.isNotEmpty()) {
+            handleText(text)
         }
     }
 
@@ -175,6 +223,15 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         isRecognizingSpeech = true
         updateNotification("Jarvis tinglamoqda")
 
+        val sid = ++sessionId
+        sessionStart = SystemClock.elapsedRealtime()
+        speechStart = 0L
+        lastPartial = ""
+        lastPartialChange = sessionStart
+        stopRequestedAt = 0L
+        handler.removeCallbacks(watchdog)
+        handler.postDelayed(watchdog, 400L)
+
         try {
             try {
                 recognizer?.cancel()
@@ -190,6 +247,8 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                 }
 
                 override fun onBeginningOfSpeech() {
+                    if (sid != sessionId) return
+                    speechStart = SystemClock.elapsedRealtime()
                     updateNotification("Ovoz eshitilyapti...")
                 }
 
@@ -200,17 +259,23 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                 override fun onEndOfSpeech() {}
 
                 override fun onPartialResults(partialResults: Bundle?) {
+                    if (sid != sessionId) return
                     val partial = partialResults
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
                         ?.trim()
                         .orEmpty()
                     if (partial.isNotEmpty()) {
+                        if (partial != lastPartial) {
+                            lastPartial = partial
+                            lastPartialChange = SystemClock.elapsedRealtime()
+                        }
                         updateNotification(partial)
                     }
                 }
 
                 override fun onResults(results: Bundle?) {
+                    if (sid != sessionId) return
                     val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val text = list?.firstOrNull()?.lowercase(Locale.ROOT)?.trim().orEmpty()
                     if (text.isNotEmpty()) {
@@ -221,7 +286,13 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                 }
 
                 override fun onError(error: Int) {
+                    if (sid != sessionId) return
+                    val saved = lastPartial
+                    val stopped = stopRequestedAt != 0L
                     recycleRecognizerAndRestart(700L)
+                    if (stopped && saved.isNotEmpty()) {
+                        handleText(saved)
+                    }
                 }
 
                 override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -231,9 +302,8 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uz-UZ")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
             }
 
             recognizer = sr
@@ -245,6 +315,8 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
 
     private fun recycleRecognizerAndRestart(delayMs: Long) {
         isRecognizingSpeech = false
+        handler.removeCallbacks(watchdog)
+        sessionId++
         try {
             recognizer?.cancel()
         } catch (_: Throwable) {
@@ -266,6 +338,11 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         if (text.isEmpty()) return
 
         val now = System.currentTimeMillis()
+        lastListenGap = if (speechStart != 0L) {
+            (SystemClock.elapsedRealtime() - speechStart) / 1000.0
+        } else {
+            0.0
+        }
 
         // Jarvisning o'z ovozini buyruq deb qabul qilmaslik uchun
         val busy = speaking && now - speakStart < 20000L
@@ -309,15 +386,37 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         return knownWords.any { lower.contains(it) }
     }
 
+    // Bildirishnomada vaqtni ko'rsatadi: gap tugagandan javob chiqquncha qancha o'tdi
+    private fun timing(aiSeconds: Double?): String {
+        val listen = String.format(Locale.US, "%.1f", lastListenGap)
+        if (aiSeconds == null) {
+            return "[tinglash " + listen + "s] "
+        }
+        val ai = String.format(Locale.US, "%.1f", aiSeconds)
+        return "[tinglash " + listen + "s, AI " + ai + "s] "
+    }
+
     private fun askAiAsync(command: String) {
+        // AI 2.5 soniyadan uzoq o'ylasa, jim qolmaslik uchun xabar beramiz
+        val waiting = Runnable { speak("Bir soniya") }
+        handler.postDelayed(waiting, 2500L)
         Thread {
+            val started = SystemClock.elapsedRealtime()
             try {
                 val answer = AiAssistant.ask(this, command)
-                if (answer.isNotEmpty()) {
-                    handler.post { speak(answer) }
+                val seconds = (SystemClock.elapsedRealtime() - started) / 1000.0
+                handler.post {
+                    handler.removeCallbacks(waiting)
+                    if (answer.isNotEmpty()) {
+                        speak(answer)
+                        updateNotification(timing(seconds) + answer)
+                    }
                 }
             } catch (_: Throwable) {
-                handler.post { speak("Internet yoki AI bilan bog'lanishda xato bo'ldi") }
+                handler.post {
+                    handler.removeCallbacks(waiting)
+                    speak("Internet yoki AI bilan bog'lanishda xato bo'ldi")
+                }
             }
         }.start()
     }
@@ -337,6 +436,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                     askAiAsync(command)
                 } else if (answer.isNotEmpty()) {
                     speak(answer)
+                    updateNotification(timing(null) + answer)
                 }
             } catch (_: Throwable) {
                 speak("Buyruqni bajarishda xato bo'ldi")

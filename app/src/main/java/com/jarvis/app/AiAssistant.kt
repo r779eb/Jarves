@@ -49,12 +49,12 @@ object AiAssistant {
         }
     }
 
-    private fun askGroq(apiKey: String, question: String): String {
+    private fun callGroq(apiKey: String, question: String, fast: Boolean): Pair<Int, String> {
         val url = URL("https://api.groq.com/openai/v1/chat/completions")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 10000
-            readTimeout = 15000
+            connectTimeout = 6000
+            readTimeout = 12000
             doOutput = true
             setRequestProperty("Authorization", "Bearer $apiKey")
             setRequestProperty("Content-Type", "application/json")
@@ -62,7 +62,11 @@ object AiAssistant {
 
         val payload = JSONObject().apply {
             put("model", "openai/gpt-oss-20b")
-            put("max_tokens", 150)
+            put("max_tokens", if (fast) 400 else 150)
+            if (fast) {
+                put("reasoning_effort", "low")
+                put("include_reasoning", false)
+            }
             put("messages", JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
@@ -82,6 +86,17 @@ object AiAssistant {
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val body = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() } }.orEmpty()
+        return Pair(code, body)
+    }
+
+    private fun askGroq(apiKey: String, question: String): String {
+        var result = callGroq(apiKey, question, true)
+        if (result.first == 400) {
+            // Tezlashtirish sozlamalari qabul qilinmasa, oddiy so'rov bilan qayta urinamiz
+            result = callGroq(apiKey, question, false)
+        }
+        val code = result.first
+        val body = result.second
 
         if (code !in 200..299) {
             val errMsg = try {
@@ -110,8 +125,8 @@ object AiAssistant {
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 10000
-            readTimeout = 15000
+            connectTimeout = 6000
+            readTimeout = 12000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
         }
