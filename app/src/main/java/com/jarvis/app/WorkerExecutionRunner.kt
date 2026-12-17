@@ -54,4 +54,14 @@ object WorkerExecutionRunner {
       task.copy(status = WorkerStatus.FAILED, lastError = err, updatedAt = System.currentTimeMillis())
     }
   }
+  fun uploadTaskResult(context: Context, task: WorkerTask, endpointUrl: String, token: String, isGitHubIssueComment: Boolean = false): WorkerTask {
+    val payload = if (isGitHubIssueComment) org.json.JSONObject().put("body", "Jarves natijasi (\${task.title}): fayl=\${java.io.File(task.outputFilePath).name}").toString() else java.io.File(task.outputFilePath).takeIf { it.exists() }?.readText().orEmpty()
+    if (payload.isBlank()) { val err = "Yuboriladigan matn/fayl bo'sh."; WorkerDiscoveryAndAudit.logAudit(context, task.id, "UPLOAD_PAYLOAD", err, false); return task.copy(status = WorkerStatus.FAILED, lastError = err, updatedAt = System.currentTimeMillis()) }
+    return try {
+      val conn = (java.net.URL(endpointUrl).openConnection() as java.net.HttpURLConnection).apply { requestMethod = "POST"; doOutput = true; connectTimeout = 8000; readTimeout = 8000; setRequestProperty("Authorization", "Bearer \$token"); setRequestProperty("Content-Type", if (isGitHubIssueComment) "application/json" else "text/plain; charset=utf-8") }
+      conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+      val code = conn.responseCode; conn.disconnect()
+      if (code in 200..299) { WorkerDiscoveryAndAudit.logAudit(context, task.id, "UPLOAD_CONFIRM", "HTTP \$code", true); task.copy(status = WorkerStatus.COMPLETED, lastError = "", updatedAt = System.currentTimeMillis()) } else { val err = "Server javobi: HTTP \$code"; WorkerDiscoveryAndAudit.logAudit(context, task.id, "UPLOAD_CONFIRM", err, false); task.copy(status = WorkerStatus.FAILED, lastError = err, updatedAt = System.currentTimeMillis()) }
+    } catch (e: Throwable) { val err = "Xato: \${e.message ?: "noma'lum"}"; WorkerDiscoveryAndAudit.logAudit(context, task.id, "UPLOAD_CONFIRM", err, false); task.copy(status = WorkerStatus.FAILED, lastError = err, updatedAt = System.currentTimeMillis()) }
+  }
 }

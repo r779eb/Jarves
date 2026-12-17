@@ -25,4 +25,14 @@ object WorkerScheduleAndDashboard {
     if (open.isEmpty()) return "Tugallanmagan vazifalar yo'q."
     return "Tugallanmagan vazifalar (${open.size}): " + open.take(8).joinToString(" | ") { "\${it.title} [muddat: \${it.deadline.ifBlank { "-" }}, holat: \${it.status}]" }
   }
+  fun buildStatusSection(context: android.content.Context, status: WorkerStatus): String {
+    val list = AutonomousWorkerStore.getByStatus(context, status)
+    if (list.isEmpty()) return "[\$status] bo'limida vazifa yo'q."
+    return "[\$status] (\${list.size}): " + list.joinToString(" | ") { "\${it.title} (\${it.platformId})" }
+  }
+  fun buildUploadedFilesReport(context: android.content.Context): String {
+    val files = AutonomousWorkerStore.getUploadedFiles(context)
+    if (files.isEmpty()) return "Tayyorlangan/biriktirilgan fayllar yo'q."
+    return "Fayllar (\${files.size}): " + files.joinToString(", ") { java.io.File(it.outputFilePath).name }
+  }
 }
