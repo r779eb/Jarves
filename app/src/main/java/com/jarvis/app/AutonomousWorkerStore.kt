@@ -27,4 +27,28 @@ object AutonomousWorkerStore {
     saveTask(context, next)
     return next
   }
+
+  fun deleteTask(context: Context, taskId: String): Boolean {
+    val cur = getTasks(context)
+    val next = cur.filterNot { it.id == taskId }
+    if (next.size == cur.size) return false
+    val arr = org.json.JSONArray()
+    next.forEach { item ->
+      val obj = org.json.JSONObject()
+      obj.put("id", item.id)
+      obj.put("title", item.title)
+      obj.put("platformId", item.platformId)
+      obj.put("deadline", item.deadline)
+      obj.put("category", item.category.name)
+      obj.put("status", item.status.name)
+      obj.put("requirements", item.requirements)
+      obj.put("outputFormat", item.outputFormat)
+      obj.put("outputFilePath", item.outputFilePath)
+      obj.put("lastError", item.lastError)
+      obj.put("updatedAt", item.updatedAt)
+      arr.put(obj)
+    }
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_TASKS, arr.toString()).apply()
+    return true
+  }
 }
