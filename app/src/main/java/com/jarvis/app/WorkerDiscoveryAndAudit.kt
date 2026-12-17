@@ -86,4 +86,11 @@ object WorkerDiscoveryAndAudit {
     if (key.isEmpty()) return emptyList()
     return tasks.filter { it.requirements.lowercase().contains(key) || it.title.lowercase().contains(key) }
   }
+
+  fun clearAudit(context: Context) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      .edit()
+      .remove(KEY_AUDIT)
+      .apply()
+  }
 }
