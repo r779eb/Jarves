@@ -21,3 +21,14 @@ object QualityControlEngine {
     return true to "Sifat nazoratidan o'tdi (${f.length()} bayt)."
   }
 }
+
+object TaskUnderstandingDetail {
+  fun analyze(task: WorkerTask): String {
+    val missing = mutableListOf<String>()
+    if (task.requirements.isBlank()) missing.add("bajarish talablari")
+    if (task.deadline.isBlank()) missing.add("topshirish muddati")
+    if (task.outputFormat.isBlank()) missing.add("yakuniy format")
+    val askUser = if (missing.isEmpty()) "Yetishmayotgan ma'lumot yo'q." else "Aniqlashtirish kerak: " + missing.joinToString(", ")
+    return "Vazifa: \${task.title} | Kategoriya: \${task.category} | Format: \${task.outputFormat.ifBlank { "txt" }} | Muddat: \${task.deadline.ifBlank { "ko'rsatilmagan" }} | \$askUser"
+  }
+}

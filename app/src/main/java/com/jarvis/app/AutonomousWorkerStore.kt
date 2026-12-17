@@ -18,4 +18,13 @@ object AutonomousWorkerStore {
     val list = getTasks(context)
     return "WORK DASHBOARD: Yangi=${list.count{it.status==WorkerStatus.NEW}}, Kutilmoqda=${list.count{it.status==WorkerStatus.PENDING}}, Jarayonda=${list.count{it.status==WorkerStatus.IN_PROGRESS}}, Tasdiqda=${list.count{it.status==WorkerStatus.WAITING_APPROVAL}}, Tugagan=${list.count{it.status==WorkerStatus.COMPLETED}}, Xato=${list.count{it.status==WorkerStatus.FAILED}}"
   }
+
+  fun getByStatus(context: Context, status: WorkerStatus): List<WorkerTask> = getTasks(context).filter { it.status == status }
+  fun getUploadedFiles(context: Context): List<WorkerTask> = getTasks(context).filter { it.outputFilePath.isNotBlank() }
+  fun updateTaskStatus(context: Context, taskId: String, status: WorkerStatus, filePath: String? = null, error: String? = null): WorkerTask? {
+    val cur = getTasks(context).firstOrNull { it.id == taskId } ?: return null
+    val next = cur.copy(status = status, outputFilePath = filePath ?: cur.outputFilePath, lastError = error ?: cur.lastError, updatedAt = System.currentTimeMillis())
+    saveTask(context, next)
+    return next
+  }
 }

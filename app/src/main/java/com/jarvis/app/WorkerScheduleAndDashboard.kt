@@ -19,4 +19,10 @@ object WorkerScheduleAndDashboard {
     if (tasks.isEmpty()) return "Autonomous Worker vazifalari hali yo'q."
     return tasks.joinToString("\n") { "[\${it.status}] \${it.title} | Platforma=\${it.platformId} | Muddat=\${it.deadline.ifBlank { \"-\" }} | Fayl=\${it.outputFilePath.substringAfterLast('/').ifBlank { \"-\" }} | Xato=\${it.lastError.ifBlank { \"-\" }}" }
   }
+
+  fun buildOpenAndDeadlineList(context: android.content.Context): String {
+    val (_, open) = WorkerDiscoveryAndAudit.splitCompletedAndOpen(AutonomousWorkerStore.getTasks(context))
+    if (open.isEmpty()) return "Tugallanmagan vazifalar yo'q."
+    return "Tugallanmagan vazifalar (${open.size}): " + open.take(8).joinToString(" | ") { "\${it.title} [muddat: \${it.deadline.ifBlank { "-" }}, holat: \${it.status}]" }
+  }
 }
