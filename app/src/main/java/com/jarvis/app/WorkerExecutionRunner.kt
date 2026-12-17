@@ -64,4 +64,9 @@ object WorkerExecutionRunner {
       if (code in 200..299) { WorkerDiscoveryAndAudit.logAudit(context, task.id, "UPLOAD_CONFIRM", "HTTP \$code", true); task.copy(status = WorkerStatus.COMPLETED, lastError = "", updatedAt = System.currentTimeMillis()) } else { val err = "Server javobi: HTTP \$code"; WorkerDiscoveryAndAudit.logAudit(context, task.id, "UPLOAD_CONFIRM", err, false); task.copy(status = WorkerStatus.FAILED, lastError = err, updatedAt = System.currentTimeMillis()) }
     } catch (e: Throwable) { val err = "Xato: \${e.message ?: "noma'lum"}"; WorkerDiscoveryAndAudit.logAudit(context, task.id, "UPLOAD_CONFIRM", err, false); task.copy(status = WorkerStatus.FAILED, lastError = err, updatedAt = System.currentTimeMillis()) }
   }
+  fun retryTask(context: Context, task: WorkerTask): WorkerTask {
+    val updated = task.copy(status = WorkerStatus.PENDING, lastError = "", updatedAt = System.currentTimeMillis())
+    WorkerDiscoveryAndAudit.logAudit(context, task.id, "RETRY", "Vazifa PENDING holatiga qaytarildi", true)
+    return updated
+  }
 }

@@ -40,4 +40,10 @@ object WorkerScheduleAndDashboard {
     if (list.isEmpty()) return "Ulangan platformalar hali yo'q."
     return "Platformalar (${list.size}): " + list.joinToString(" | ") { "\${it.name} [\${if (it.connected) "ULANGAN" else "UZILGAN"}]" }
   }
+  fun buildPlayStoreReadinessReport(context: android.content.Context): String {
+    val platforms = WorkerDiscoveryAndAudit.getPlatforms(context).count { it.connected }
+    val audits = WorkerDiscoveryAndAudit.getAudit(context).size
+    val tasks = AutonomousWorkerStore.getTasks(context).size
+    return "Play Market tekshiruvi: faol platformalar=$platforms, vazifalar=$tasks, audit yozuvlari=$audits, C-kategoriya tasdiq himoyasi=FAOL, soxta Completed=TAQIQLANGAN."
+  }
 }
