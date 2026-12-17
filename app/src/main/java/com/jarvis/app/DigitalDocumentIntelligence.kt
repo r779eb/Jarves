@@ -85,4 +85,11 @@ object DigitalDocumentIntelligence {
 
         return "Hujjat ($cleanTitle): $summary. Vazifa: $action. (Eslatma: yuridik yoki moliyaviy yakuniy xulosa mutaxassis tasdig'isiz berilmaydi.)"
     }
+  fun analyzeFromUri(context: Context, uri: android.net.Uri): String {
+    return try {
+      val name = uri.lastPathSegment ?: "Hujjat"
+      val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+      if (text.isBlank()) RealityCheck.notCompletedMessage("Fayl matnini o'qish (PDF/rasm uchun matn kiriting)") else analyzeTextSnippet(context, name, text)
+    } catch (_: Throwable) { RealityCheck.notCompletedMessage("Fayl o'qish") }
+  }
 }

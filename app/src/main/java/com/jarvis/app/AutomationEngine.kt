@@ -112,4 +112,9 @@ object AutomationEngine {
                 lower.contains(rule.triggerKeyword.lowercase(Locale.ROOT))
         }
     }
+  fun editRule(context: Context, id: String, triggerKeyword: String, actionSummary: String): Boolean {
+    val t = triggerKeyword.trim(); val a = actionSummary.trim(); if (t.isEmpty() || a.isEmpty()) return false
+    val updated = getRules(context).map { if (it.id == id) it.copy(name = "\$t -> \$a", triggerKeyword = t, actionSummary = a) else it }
+    saveRules(context, updated); return true
+  }
 }
