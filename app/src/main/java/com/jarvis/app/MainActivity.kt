@@ -135,7 +135,119 @@ class MainActivity : Activity() {
         root.addView(apiInput)
         root.addView(btnSaveKey)
 
+        val memHeader = TextView(this).apply {
+            text = "\n--- DIGITAL MEMORY (XOTIRA) ---"
+        }
+
+        val incognitoStatus = TextView(this).apply {
+            val inc = DigitalMemory.isIncognito(this@MainActivity)
+            text = if (inc) "Rejim: Vaqtincha eslab qolmaslik YONIQ" else "Rejim: Oddiy (eslab qolish faol)"
+        }
+
+        val btnToggleIncognito = Button(this).apply {
+            text = if (DigitalMemory.isIncognito(this@MainActivity)) {
+                "Eslab qolishni yoqish"
+            } else {
+                "Vaqtincha eslab qolmaslikni yoqish"
+            }
+            setOnClickListener {
+                val next = !DigitalMemory.isIncognito(this@MainActivity)
+                DigitalMemory.setIncognito(this@MainActivity, next)
+                incognitoStatus.text = if (next) {
+                    "Rejim: Vaqtincha eslab qolmaslik YONIQ"
+                } else {
+                    "Rejim: Oddiy (eslab qolish faol)"
+                }
+                text = if (next) "Eslab qolishni yoqish" else "Vaqtincha eslab qolmaslikni yoqish"
+                Toast.makeText(
+                    this@MainActivity,
+                    if (next) "Vaqtincha eslab qolmaslik yoqildi" else "Eslab qolish yoqildi",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
+        val memTitleInput = EditText(this).apply {
+            hint = "Xotira sarlavhasi (masalan: Loyiha)"
+        }
+
+        val memContentInput = EditText(this).apply {
+            hint = "Eslab qolish kerak bo'lgan ma'lumot..."
+        }
+
+        val memListView = TextView(this).apply {
+            text = formatMemoriesText(DigitalMemory.getAll(this@MainActivity))
+        }
+
+        val btnAddMem = Button(this).apply {
+            text = "Xotiraga saqlash"
+            setOnClickListener {
+                if (DigitalMemory.isIncognito(this@MainActivity)) {
+                    Toast.makeText(this@MainActivity, "Vaqtincha eslab qolmaslik rejimi yoqilgan", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val saved = DigitalMemory.addMemory(
+                    this@MainActivity,
+                    memTitleInput.text.toString(),
+                    memContentInput.text.toString()
+                )
+                if (saved) {
+                    memTitleInput.setText("")
+                    memContentInput.setText("")
+                    memListView.text = formatMemoriesText(DigitalMemory.getAll(this@MainActivity))
+                    Toast.makeText(this@MainActivity, "Xotiraga saqlandi", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this@MainActivity, "Ma'lumot kiriting", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        val btnExportMem = Button(this).apply {
+            text = "Xotirani eksport qilish (JSON)"
+            setOnClickListener {
+                val jsonText = DigitalMemory.exportAsJson(this@MainActivity)
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_TEXT, jsonText)
+                }
+                startActivity(Intent.createChooser(shareIntent, "Xotira JSON eksport"))
+            }
+        }
+
+        val btnDeleteLastMem = Button(this).apply {
+            text = "Oxirgi xotirani o'chirish"
+            setOnClickListener {
+                val first = DigitalMemory.getAll(this@MainActivity).firstOrNull()
+                if (first != null) {
+                    DigitalMemory.deleteMemory(this@MainActivity, first.id)
+                    memListView.text = formatMemoriesText(DigitalMemory.getAll(this@MainActivity))
+                    Toast.makeText(this@MainActivity, "O'chirildi: ${first.title}", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this@MainActivity, "Xotira bo'sh", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        root.addView(memHeader)
+        root.addView(incognitoStatus)
+        root.addView(btnToggleIncognito)
+        root.addView(memTitleInput)
+        root.addView(memContentInput)
+        root.addView(btnAddMem)
+        root.addView(btnDeleteLastMem)
+        root.addView(btnExportMem)
+        root.addView(memListView)
+
         scroll.addView(root)
         setContentView(scroll)
+    }
+
+    private fun formatMemoriesText(items: List<MemoryItem>): String {
+        if (items.isEmpty()) return "\nSaqlangan xotiralar yo'q."
+        val sb = StringBuilder("\nSaqlangan xotiralar (${items.size}):\n")
+        for (item in items.take(10)) {
+            sb.append("• ${item.title}: ${item.content}\n")
+        }
+        return sb.toString()
     }
 }

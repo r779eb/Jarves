@@ -32,11 +32,12 @@ object AiAssistant {
             return "API kalit saqlanmagan. Ilovada API kalitni kiriting va saqlang"
         }
 
+        val enrichedQuestion = DigitalMemory.buildContextPrompt(context, question)
         return try {
             if (apiKey.startsWith("AIza")) {
-                askGemini(apiKey, question)
+                askGemini(apiKey, enrichedQuestion)
             } else {
-                askGroq(apiKey, question)
+                askGroq(apiKey, enrichedQuestion)
             }
         } catch (e: Throwable) {
             val detail = e.message?.take(150) ?: "Qo‘shimcha ma’lumot yo‘q"
