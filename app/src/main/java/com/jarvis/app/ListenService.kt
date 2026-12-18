@@ -460,11 +460,15 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         "qo'y", "qoy", "ovoz", "sekinroq", "orqaga", "bosh ekran", "uyga", "pastga",
         "tepaga", "keyingi video", "o'tkaz", "chiroq", "fonar", "wifi", "wi-fi", "bluetooth",
         "yoq", "o'chir", "ochir", "sozlama", "nastroyka",
-        "bildirish", "xabarnoma", "o'qi", "oqi"
+        "bildirish", "xabarnoma", "o'qi", "oqi",
+        "eslab qol", "xotira", "vazifa", "rejalarim", "bugungi reja", "favqulodda",
+        "xarajat", "daromad", "moliya", "ekranni", "ekranda", "nima muhim", "tizim holati", "tasdiq"
     )
 
     private fun isKnownCommand(lower: String): Boolean {
-        return knownWords.any { lower.contains(it) }
+        if (knownWords.any { lower.contains(it) }) return true
+        // "bekor" faqat tasdiq kutilayotgan amal bo'lganda buyruq hisoblanadi
+        return lower.contains("bekor") && UniversalActionAgent.getPending(this) != null
     }
 
     // Bildirishnomada vaqtni ko'rsatadi: gap tugagandan javob chiqquncha qancha o'tdi

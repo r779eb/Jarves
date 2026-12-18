@@ -59,14 +59,16 @@ object CommandRunner {
         val mentionsNotification = text.contains("bildirish") || text.contains("bildirgi") ||
             text.contains("xabarnoma") || text.contains("уведомл") || text.contains("билдириш") ||
             text.contains("uvedomlen")
-        val mentionsRead = text.contains("o'qi") || text.contains("oqi") || text.contains("ayt") ||
-            text.contains("eshit") || text.contains("ko'rsat")
+        val mentionsRead = Regex("(?:^|\\s)(?:o'qi|oqi|o'qib|oqib|ayt|eshit|ko'rsat)").containsMatchIn(text)
         val mentionsMessages = text.contains("xabar") && !text.contains("yoz") && !text.contains("yubor")
         val wantsToClear = text.contains("o'chir") || text.contains("ochir") ||
             text.contains("tozala") || text.contains("yop")
         if ((mentionsNotification && !wantsToClear) || (mentionsMessages && mentionsRead)) {
             return JarvisNotificationService.readCurrent(context)
         }
+
+        // Xotira, vazifalar, favqulodda, moliya, ekranni o'qish va tasdiq (VoiceModules)
+        VoiceModules.handle(context, text)?.let { return it }
 
         if (text.contains("videoni to'xtat") || text.contains("videoni toxtat") ||
             text.contains("pauza") || text == "to'xtat" || text == "toxtat" ||
@@ -240,7 +242,7 @@ object CommandRunner {
         return NEEDS_AI
     }
 
-    private fun startIntentSafely(context: Context, intent: Intent): Boolean {
+    fun startIntentSafely(context: Context, intent: Intent): Boolean {
         return try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             val opts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {

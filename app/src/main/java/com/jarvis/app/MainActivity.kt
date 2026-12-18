@@ -132,6 +132,36 @@ class MainActivity : Activity() {
             }
         }
 
+        val emProfile = EmergencyAssistant.getProfile(this)
+        val emLabel = TextView(this).apply {
+            text = "\nFavqulodda kontakt (ovozda: \"favqulodda\" yoki \"favqulodda qo'ng'iroq\"):"
+        }
+        val emName = EditText(this).apply {
+            hint = "Ism (masalan: Ona)"
+            setText(emProfile.contactName)
+        }
+        val emPhone = EditText(this).apply {
+            hint = "Telefon raqami"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setText(emProfile.contactPhone)
+        }
+        val emNote = EditText(this).apply {
+            hint = "Qo'shimcha ma'lumot (ixtiyoriy)"
+            setText(emProfile.emergencyNote)
+        }
+        val btnEmergency = Button(this).apply {
+            text = "Favqulodda kontaktni saqlash"
+            setOnClickListener {
+                EmergencyAssistant.saveProfile(
+                    this@MainActivity,
+                    emName.text.toString(),
+                    emPhone.text.toString(),
+                    emNote.text.toString()
+                )
+                Toast.makeText(this@MainActivity, "Favqulodda kontakt saqlandi", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         root.addView(title)
         root.addView(btnPerm)
         root.addView(btnAccess)
@@ -142,6 +172,11 @@ class MainActivity : Activity() {
         root.addView(apiLabel)
         root.addView(apiInput)
         root.addView(btnSaveKey)
+        root.addView(emLabel)
+        root.addView(emName)
+        root.addView(emPhone)
+        root.addView(emNote)
+        root.addView(btnEmergency)
 
         val memHeader = TextView(this).apply {
             text = "\n--- DIGITAL MEMORY (XOTIRA) ---"
