@@ -17,23 +17,23 @@ object WorkerScheduleAndDashboard {
   fun buildTaskDetailsList(context: Context): String {
     val tasks = AutonomousWorkerStore.getTasks(context).take(10)
     if (tasks.isEmpty()) return "Autonomous Worker vazifalari hali yo'q."
-    return tasks.joinToString("\n") { "[\${it.status}] \${it.title} | Platforma=\${it.platformId} | Muddat=\${it.deadline.ifBlank { \"-\" }} | Fayl=\${it.outputFilePath.substringAfterLast('/').ifBlank { \"-\" }} | Xato=\${it.lastError.ifBlank { \"-\" }}" }
+    return tasks.joinToString("\n") { "[${it.status}] ${it.title} | Platforma=${it.platformId} | Muddat=${it.deadline.ifBlank { "-" }} | Fayl=${it.outputFilePath.substringAfterLast('/').ifBlank { "-" }} | Xato=${it.lastError.ifBlank { "-" }}" }
   }
 
   fun buildOpenAndDeadlineList(context: android.content.Context): String {
     val (_, open) = WorkerDiscoveryAndAudit.splitCompletedAndOpen(AutonomousWorkerStore.getTasks(context))
     if (open.isEmpty()) return "Tugallanmagan vazifalar yo'q."
-    return "Tugallanmagan vazifalar (${open.size}): " + open.take(8).joinToString(" | ") { "\${it.title} [muddat: \${it.deadline.ifBlank { "-" }}, holat: \${it.status}]" }
+    return "Tugallanmagan vazifalar (${open.size}): " + open.take(8).joinToString(" | ") { "${it.title} [muddat: ${it.deadline.ifBlank { "-" }}, holat: ${it.status}]" }
   }
   fun buildStatusSection(context: android.content.Context, status: WorkerStatus): String {
     val list = AutonomousWorkerStore.getByStatus(context, status)
-    if (list.isEmpty()) return "[\$status] bo'limida vazifa yo'q."
-    return "[\$status] (\${list.size}): " + list.joinToString(" | ") { "\${it.title} (\${it.platformId})" }
+    if (list.isEmpty()) return "[$status] bo'limida vazifa yo'q."
+    return "[$status] (${list.size}): " + list.joinToString(" | ") { "${it.title} (${it.platformId})" }
   }
   fun buildUploadedFilesReport(context: android.content.Context): String {
     val files = AutonomousWorkerStore.getUploadedFiles(context)
     if (files.isEmpty()) return "Tayyorlangan/biriktirilgan fayllar yo'q."
-    return "Fayllar (\${files.size}): " + files.joinToString(", ") { java.io.File(it.outputFilePath).name }
+    return "Fayllar (${files.size}): " + files.joinToString(", ") { java.io.File(it.outputFilePath).name }
   }
   fun buildConnectedPlatformsReport(context: android.content.Context): String {
     val list = WorkerDiscoveryAndAudit.getPlatforms(context)

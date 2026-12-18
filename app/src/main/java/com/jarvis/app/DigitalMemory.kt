@@ -149,26 +149,26 @@ object DigitalMemory {
         }.toString(2)
     }
 
+    // Xotira AI ga faqat savolga haqiqatan mos kelganda va incognito o'chiq bo'lganda yuboriladi.
+    // Aks holda shaxsiy yozuvlar har bir savol bilan internetga ketib, javobni ham sekinlashtirardi.
     fun buildContextPrompt(context: Context, query: String): String {
+        if (isIncognito(context)) return query
         val items = getAll(context)
         if (items.isEmpty()) return query
 
         val tokens = query.lowercase(Locale.ROOT)
             .split(Regex("[^\\p{L}\\p{N}_]+"))
             .filter { it.length >= 3 }
+        if (tokens.isEmpty()) return query
 
-        val matched = if (tokens.isEmpty()) {
-            items.take(3)
-        } else {
-            val scored = items.map { item ->
-                val hay = "${item.title} ${item.content} ${item.category}".lowercase(Locale.ROOT)
-                val score = tokens.count { hay.contains(it) }
-                score to item
-            }.filter { it.first > 0 }
-                .sortedByDescending { it.first }
-                .map { it.second }
-            if (scored.isNotEmpty()) scored.take(3) else items.take(2)
-        }
+        val matched = items.map { item ->
+            val hay = "${item.title} ${item.content} ${item.category}".lowercase(Locale.ROOT)
+            tokens.count { hay.contains(it) } to item
+        }.filter { it.first > 0 }
+            .sortedByDescending { it.first }
+            .map { it.second }
+            .take(3)
+        if (matched.isEmpty()) return query
 
         val sb = StringBuilder()
         sb.append("Foydalanuvchi xotirasidan tegishli ma'lumotlar:\n")

@@ -3,9 +3,11 @@ package com.jarvis.app
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -20,6 +22,10 @@ import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
 class ListenService : Service(), TextToSpeech.OnInitListener {
+
+    companion object {
+        const val ACTION_STOP_SPEAK = "com.jarvis.app.STOP_SPEAK"
+    }
 
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
@@ -51,11 +57,23 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     @Volatile
     private var speaking = false
 
+    // Jarvis gapirishi kutilayotgan oxirgi vaqt (TTS tugamay qolsa ham to'siq cheksiz turmasin)
     @Volatile
-    private var speakStart = 0L
+    private var speakUntil = 0L
 
     @Volatile
     private var lastSpeakEnd = 0L
+
+    @Volatile
+    private var currentUtterance = ""
+
+    private var utteranceCounter = 0
+
+    // AI javobini kutish holati: "to'xta" yoki yangi buyruq kelsa eski javob tashlab yuboriladi
+    private var aiSeq = 0
+    private var aiPending = false
+    private var waitingRunnable: Runnable? = null
+    private var lastStopAt = 0L
 
     private val restartRunnable = Runnable {
         if (isServiceRunning) {
@@ -114,6 +132,10 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startAsForeground("Jarvis tinglamoqda")
         isServiceRunning = true
+        if (intent?.action == ACTION_STOP_SPEAK) {
+            // Bildirishnomadagi "To'xtat" tugmasi
+            stopSpeaking()
+        }
         if (!isRecognizingSpeech) {
             scheduleNextListen(200L)
         }
@@ -146,17 +168,26 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             engine.setSpeechRate(0.9f)
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
+                    if (utteranceId != currentUtterance) return
                     speaking = true
-                    speakStart = System.currentTimeMillis()
                 }
 
                 override fun onDone(utteranceId: String?) {
+                    // Eski gap tugashi yangisini to'xtatib qo'ymasin
+                    if (utteranceId != currentUtterance) return
                     speaking = false
                     lastSpeakEnd = System.currentTimeMillis()
                 }
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
+                    if (utteranceId != currentUtterance) return
+                    speaking = false
+                    lastSpeakEnd = System.currentTimeMillis()
+                }
+
+                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    if (utteranceId != currentUtterance) return
                     speaking = false
                     lastSpeakEnd = System.currentTimeMillis()
                 }
@@ -173,10 +204,22 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                 NotificationChannel(channelId, "Jarvis", NotificationManager.IMPORTANCE_LOW)
             )
         }
+        // Ovoz bilan to'xtatib bo'lmasa, shu tugma Jarvisni darrov jim qiladi
+        val stopIntent = Intent(this, ListenService::class.java).setAction(ACTION_STOP_SPEAK)
+        val stopPending = PendingIntent.getService(
+            this, 2, stopIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopAction = Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_media_pause),
+            "To'xtat",
+            stopPending
+        ).build()
         return Notification.Builder(this, channelId)
             .setContentTitle("Jarvis")
             .setContentText(statusText)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .addAction(stopAction)
             .build()
     }
 
@@ -270,6 +313,13 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                             lastPartial = partial
                             lastPartialChange = SystemClock.elapsedRealtime()
                         }
+                        // Jarvis gapirayotganda "to'xta" so'zi yarim eshitilsa ham darrov to'xtaymiz
+                        val speakingNow = speaking && System.currentTimeMillis() < speakUntil
+                        val lowerPartial = UzTranslit.normalizeApostrophes(partial).lowercase(Locale.ROOT)
+                        if ((speakingNow || aiPending) && isStopPhrase(lowerPartial)) {
+                            stopSpeaking()
+                            return
+                        }
                         updateNotification(partial)
                     }
                 }
@@ -344,9 +394,22 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             0.0
         }
 
+        val speakingNow = speaking && now < speakUntil
+
+        // "To'xta" har doim ishlaydi: Jarvis gapirayotgan yoki AI javobini kutayotgan bo'lsa ham
+        if (isStopPhrase(text)) {
+            if (speakingNow || aiPending) {
+                stopSpeaking()
+                return
+            }
+            // Allaqachon to'xtatilgan: o'sha gapning oxirgi natijasi qayta buyruq bo'lib qolmasin
+            if (now - lastStopAt < 3000L) return
+            // Bo'sh turganda faqat "to'xta/to'xtat" (video pauza) o'tadi, "bas", "jim" kabilar hech narsa qilmaydi
+            if (!mediaStopRegex.containsMatchIn(text)) return
+        }
+
         // Jarvisning o'z ovozini buyruq deb qabul qilmaslik uchun
-        val busy = speaking && now - speakStart < 20000L
-        if (busy || now - lastSpeakEnd < 1200L) return
+        if (speakingNow || now - lastSpeakEnd < 1200L) return
 
         if (text == lastProcessedText && now - lastProcessedTime < 1800L) {
             return
@@ -373,13 +436,31 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+    // To'xtatish so'zlari: Jarvis gapirayotganda shulardan boshqa narsa bo'lmasa, darrov jim bo'ladi
+    private val stopWords = setOf(
+        "to'xta", "toxta", "to'xtang", "toxtang", "to'xtating", "toxtating", "to'xtat", "toxtat",
+        "bas", "jim", "yetarli", "yetar", "yetadi", "bo'ldi", "boldi", "tamom", "stop", "stoy",
+        "тўхта", "тухта", "тўхтанг", "тўхтат", "бас", "жим", "етарли", "етар", "бўлди", "тамом", "стоп"
+    )
+
+    private val mediaStopRegex = Regex("(to'xta|toxta|тўхта|тухта)")
+
+    private val nonWordRegex = Regex("[^\\p{L}']+")
+
+    private fun isStopPhrase(lower: String): Boolean {
+        val words = lower.split(nonWordRegex)
+            .filter { it.isNotEmpty() && !wakeRegex.matches(it) }
+        return words.isNotEmpty() && words.size <= 3 && words.all { it in stopWords }
+    }
+
     private val knownWords = listOf(
         "och", "kir", "yop", "qidir", "qo'ng'iroq", "qongiroq", "telefon qil", "zvonok",
         "xabar", "sms", "budilnik", "taymer", "eslat", "zaryad", "quvvat", "batareya",
-        "sana", "bugun", "soat", "vaqt", "to'xtat", "toxtat", "pauza", "davom ettir",
+        "sana", "bugun", "soat", "vaqt", "to'xtat", "toxtat", "to'xta", "toxta", "pauza", "davom ettir",
         "qo'y", "qoy", "ovoz", "sekinroq", "orqaga", "bosh ekran", "uyga", "pastga",
         "tepaga", "keyingi video", "o'tkaz", "chiroq", "fonar", "wifi", "wi-fi", "bluetooth",
-        "yoq", "o'chir", "ochir", "sozlama", "nastroyka"
+        "yoq", "o'chir", "ochir", "sozlama", "nastroyka",
+        "bildirish", "xabarnoma", "o'qi", "oqi"
     )
 
     private fun isKnownCommand(lower: String): Boolean {
@@ -396,26 +477,66 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         return "[tinglash " + listen + "s, AI " + ai + "s] "
     }
 
+    // Kutilayotgan AI javobini bekor qiladi (to'xta yoki yangi buyruq kelganda)
+    private fun cancelPendingAi() {
+        aiSeq++
+        aiPending = false
+        waitingRunnable?.let { handler.removeCallbacks(it) }
+        waitingRunnable = null
+    }
+
+    // Gapirayotgan bo'lsa jim qiladi va kutilayotgan AI javobini tashlab yuboradi
+    private fun stopSpeaking() {
+        cancelPendingAi()
+        lastStopAt = System.currentTimeMillis()
+        try {
+            tts?.stop()
+        } catch (_: Throwable) {
+        }
+        speaking = false
+        lastSpeakEnd = System.currentTimeMillis() - 700L
+        updateNotification("To'xtatildi")
+    }
+
+    // Ovozda uzoq o'qimaslik uchun AI javobini qisqartiradi
+    private fun shortenForSpeech(answer: String): String {
+        val t = answer.replace(Regex("[*#_`>~|]"), " ").replace(Regex("\\s+"), " ").trim()
+        val max = 220
+        if (t.length <= max) return t
+        val cut = t.substring(0, max)
+        val end = maxOf(cut.lastIndexOf('.'), cut.lastIndexOf('!'), cut.lastIndexOf('?'))
+        return if (end >= 60) cut.substring(0, end + 1) else cut.substringBeforeLast(' ') + "."
+    }
+
     private fun askAiAsync(command: String) {
+        cancelPendingAi()
+        val seq = aiSeq
+        aiPending = true
         // AI 2.5 soniyadan uzoq o'ylasa, jim qolmaslik uchun xabar beramiz
-        val waiting = Runnable { speak("Bir soniya") }
+        val waiting = Runnable { if (seq == aiSeq) speak("Bir soniya") }
+        waitingRunnable = waiting
         handler.postDelayed(waiting, 2500L)
         Thread {
             val started = SystemClock.elapsedRealtime()
+            var answer = ""
+            var failed = false
             try {
-                val answer = AiAssistant.ask(this, command)
-                val seconds = (SystemClock.elapsedRealtime() - started) / 1000.0
-                handler.post {
-                    handler.removeCallbacks(waiting)
-                    if (answer.isNotEmpty()) {
-                        speak(answer)
-                        updateNotification(timing(seconds) + answer)
-                    }
-                }
+                answer = AiAssistant.ask(this, command)
             } catch (_: Throwable) {
-                handler.post {
-                    handler.removeCallbacks(waiting)
+                failed = true
+            }
+            val seconds = (SystemClock.elapsedRealtime() - started) / 1000.0
+            handler.post {
+                // To'xtatilgan yoki yangi buyruq berilgan bo'lsa, eski javob aytilmaydi
+                if (seq != aiSeq) return@post
+                aiPending = false
+                handler.removeCallbacks(waiting)
+                waitingRunnable = null
+                if (failed) {
                     speak("Internet yoki AI bilan bog'lanishda xato bo'ldi")
+                } else if (answer.isNotEmpty()) {
+                    speak(shortenForSpeech(answer))
+                    updateNotification(timing(seconds) + answer)
                 }
             }
         }.start()
@@ -428,6 +549,9 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             askAiAsync(command)
             return
         }
+
+        // Yangi buyruq eski AI javobini bekor qiladi
+        cancelPendingAi()
 
         handler.post {
             try {
@@ -448,7 +572,16 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         if (text.isEmpty()) return
         updateNotification(text)
         val toSay = if (useRussianVoice) UzTranslit.toCyrillic(text) else text
-        tts?.speak(toSay, TextToSpeech.QUEUE_FLUSH, null, "jarvis")
+        val now = System.currentTimeMillis()
+        val id = "jarvis" + (++utteranceCounter)
+        currentUtterance = id
+        // Taxminiy davomiylik: 4 soniya + har harfga 0.1 soniya (ko'pi bilan 90 soniya)
+        speakUntil = now + minOf(90000L, 4000L + text.length * 100L)
+        speaking = true
+        val result = tts?.speak(toSay, TextToSpeech.QUEUE_FLUSH, null, id)
+        if (result != TextToSpeech.SUCCESS) {
+            speaking = false
+        }
     }
 
     override fun onDestroy() {

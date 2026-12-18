@@ -3,6 +3,7 @@ package com.jarvis.app
 /**
  * Telefonda o'zbekcha ovoz bo'lmasa, o'zbek lotin matnini kirillchaga o'tkazamiz
  * va rus ovozida o'qitamiz. Bu lotincha matnni ingliz ovozida o'qitishdan tushunarliroq.
+ * Kirillcha harflar o'zgarishsiz o'tadi (aralash matn ham to'g'ri o'qiladi).
  */
 object UzTranslit {
 
@@ -11,7 +12,9 @@ object UzTranslit {
         'h' to "х", 'i' to "и", 'j' to "дж", 'k' to "к", 'l' to "л", 'm' to "м",
         'n' to "н", 'o' to "о", 'p' to "п", 'q' to "к", 'r' to "р", 's' to "с",
         't' to "т", 'u' to "у", 'v' to "в", 'x' to "х", 'y' to "й", 'z' to "з",
-        'c' to "ц", 'w' to "в"
+        'c' to "ц", 'w' to "в",
+        // o'zbek kirill harflari rus ovozi taniydigan shaklga
+        'ў' to "у", 'қ' to "к", 'ғ' to "г", 'ҳ' to "х"
     )
 
     fun normalizeApostrophes(s: String): String {
@@ -23,11 +26,8 @@ object UzTranslit {
             .replace('`', '\'')
     }
 
-    private fun hasCyrillic(s: String): Boolean = s.any { it in '\u0400'..'\u04FF' }
-
     fun toCyrillic(input: String): String {
         val text = normalizeApostrophes(input).lowercase()
-        if (hasCyrillic(text)) return text
         val sb = StringBuilder()
         var i = 0
         while (i < text.length) {

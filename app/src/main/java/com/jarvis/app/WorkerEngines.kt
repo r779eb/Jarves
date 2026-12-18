@@ -29,6 +29,6 @@ object TaskUnderstandingDetail {
     if (task.deadline.isBlank()) missing.add("topshirish muddati")
     if (task.outputFormat.isBlank()) missing.add("yakuniy format")
     val askUser = if (missing.isEmpty()) "Yetishmayotgan ma'lumot yo'q." else "Aniqlashtirish kerak: " + missing.joinToString(", ")
-    return "Vazifa: \${task.title} | Kategoriya: \${task.category} | Format: \${task.outputFormat.ifBlank { "txt" }} | Muddat: \${task.deadline.ifBlank { "ko'rsatilmagan" }} | \$askUser"
+    return "Vazifa: ${task.title} | Kategoriya: ${task.category} | Format: ${task.outputFormat.ifBlank { "txt" }} | Muddat: ${task.deadline.ifBlank { "ko'rsatilmagan" }} | $askUser"
   }
 }

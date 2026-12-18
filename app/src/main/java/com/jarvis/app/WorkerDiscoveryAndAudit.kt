@@ -45,14 +45,14 @@ object WorkerDiscoveryAndAudit {
     val cleanRepo = ownerRepo.trim().trim('/')
     if (cleanRepo.isBlank() || token.isBlank()) return false to "Repo (owner/name) yoki token kiritilmagan."
     return try {
-      val url = java.net.URL("https://api.github.com/repos/\$cleanRepo/issues?state=open")
+      val url = java.net.URL("https://api.github.com/repos/$cleanRepo/issues?state=open")
       val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
         requestMethod = "GET"; connectTimeout = 8000; readTimeout = 8000
-        setRequestProperty("Authorization", "Bearer \$token")
+        setRequestProperty("Authorization", "Bearer $token")
         setRequestProperty("Accept", "application/vnd.github+json")
       }
       val code = conn.responseCode
-      if (code !in 200..299) { conn.disconnect(); logAudit(context, platformId, "DISCOVER", "HTTP \$code", false); return false to "GitHub javobi: HTTP \$code" }
+      if (code !in 200..299) { conn.disconnect(); logAudit(context, platformId, "DISCOVER", "HTTP $code", false); return false to "GitHub javobi: HTTP $code" }
       val body = conn.inputStream.bufferedReader().use { it.readText() }
       conn.disconnect()
       val arr = org.json.JSONArray(body)
@@ -61,16 +61,16 @@ object WorkerDiscoveryAndAudit {
         val obj = arr.optJSONObject(i) ?: continue
         if (obj.has("pull_request")) continue
         val num = obj.optInt("number", i + 1)
-        val title = obj.optString("title", "Issue #\$num")
-        val desc = obj.optString("body", "GitHub issue #\$num")
-        val task = WorkerTask("gh_\$num", title, platformId, "", TaskUnderstandingEngine.classify(title, desc), WorkerStatus.NEW, desc, "md", "", "", System.currentTimeMillis())
+        val title = obj.optString("title", "Issue #$num")
+        val desc = obj.optString("body", "GitHub issue #$num")
+        val task = WorkerTask("gh_$num", title, platformId, "", TaskUnderstandingEngine.classify(title, desc), WorkerStatus.NEW, desc, "md", "", "", System.currentTimeMillis())
         AutonomousWorkerStore.saveTask(context, task)
         added++
       }
-      logAudit(context, platformId, "DISCOVER", "\$added ta yangi vazifa topildi", true)
-      true to "\$added ta vazifa yuklab olindi."
+      logAudit(context, platformId, "DISCOVER", "$added ta yangi vazifa topildi", true)
+      true to "$added ta vazifa yuklab olindi."
     } catch (e: Throwable) {
-      val msg = "Discovery xatosi: \${e.message ?: "noma'lum"}"
+      val msg = "Discovery xatosi: ${e.message ?: "noma'lum"}"
       logAudit(context, platformId, "DISCOVER", msg, false)
       false to msg
     }

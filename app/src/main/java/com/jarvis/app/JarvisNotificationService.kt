@@ -2,71 +2,113 @@ package com.jarvis.app
 
 import android.app.Notification
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import org.json.JSONArray
-import org.json.JSONObject
 
+/**
+ * Telefondagi hozirgi bildirishnomalarni o'qib berish uchun.
+ * Hech narsa saqlanmaydi: faqat "o'qi" deyilganda ekrandagi ro'yxat olinadi.
+ */
 class JarvisNotificationService : NotificationListenerService() {
 
     companion object {
-        private const val PREFS = "jarvis_notif_prefs"
-        private const val KEY_ITEMS = "recent_notifs"
+        @Volatile
+        var instance: JarvisNotificationService? = null
 
-        fun getLastNotificationSummary(context: Context): String {
-            val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_ITEMS, "[]") ?: "[]"
-            val arr = try {
-                JSONArray(raw)
-            } catch (_: Throwable) {
-                JSONArray()
+        private const val MAX_READ = 4
+        private const val MAX_PART = 110
+
+        private val skipPackages = setOf("android", "com.android.systemui")
+
+        fun readCurrent(context: Context): String {
+            val svc = instance
+            if (svc == null) {
+                try {
+                    val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                } catch (_: Throwable) {
+                }
+                return "Bildirishnomalarni o'qish uchun ruxsat kerak. Sozlamani ochdim, Assistant01 ni yoqing"
             }
-            if (arr.length() == 0) {
-                return "Yangi bildirishnoma topilmadi. Sozlamalarda bildirishnoma ruxsatini tekshiring"
-            }
-            val last = arr.optJSONObject(arr.length() - 1) ?: return "Bildirishnoma bo'sh"
-            val app = last.optString("app", "Ilova")
-            val title = last.optString("title", "")
-            val text = last.optString("text", "")
-            return listOf(app, title, text).filter { it.isNotBlank() }.joinToString(": ")
+            return svc.describeActive()
         }
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val item = sbn ?: return
-        if (item.packageName == packageName) return
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        instance = this
+    }
 
-        val extras = item.notification?.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        if (title.isEmpty() && text.isEmpty()) return
+    override fun onListenerDisconnected() {
+        if (instance === this) instance = null
+        super.onListenerDisconnected()
+    }
 
-        val appLabel = try {
-            val info = packageManager.getApplicationInfo(item.packageName, 0)
-            packageManager.getApplicationLabel(info)?.toString() ?: item.packageName
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    private fun describeActive(): String {
+        val all = try {
+            activeNotifications
         } catch (_: Throwable) {
-            item.packageName
-        }
+            null
+        } ?: return "Bildirishnomalarni olib bo'lmadi"
 
-        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val arr = try {
-            JSONArray(prefs.getString(KEY_ITEMS, "[]") ?: "[]")
+        val items = all
+            .filter { it.packageName != packageName && it.packageName !in skipPackages }
+            .filter { !it.isOngoing }
+            .filter { (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0 }
+            .sortedByDescending { it.postTime }
+            .mapNotNull { describe(it) }
+
+        if (items.isEmpty()) return "Yangi bildirishnoma yo'q"
+
+        val sb = StringBuilder()
+        sb.append(items.size).append(" ta bildirishnoma. ")
+        items.take(MAX_READ).forEachIndexed { i, s ->
+            sb.append(i + 1).append(": ").append(s).append(". ")
+        }
+        if (items.size > MAX_READ) {
+            sb.append("Yana ").append(items.size - MAX_READ).append(" ta bor")
+        }
+        return sb.toString().trim()
+    }
+
+    private fun describe(sbn: StatusBarNotification): String? {
+        val extras = sbn.notification?.extras ?: return null
+        val title = clean(extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        var text = clean(extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        if (text.isEmpty()) {
+            text = clean(extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString())
+        }
+        if (title.isEmpty() && text.isEmpty()) return null
+
+        val app = try {
+            val info = packageManager.getApplicationInfo(sbn.packageName, 0)
+            packageManager.getApplicationLabel(info).toString()
         } catch (_: Throwable) {
-            JSONArray()
+            sbn.packageName
         }
 
-        val obj = JSONObject().apply {
-            put("app", appLabel)
-            put("title", title)
-            put("text", text)
-        }
-        arr.put(obj)
+        val body = listOf(title, text).filter { it.isNotEmpty() }.joinToString(": ")
+        return "$app, $body"
+    }
 
-        val trimmed = JSONArray()
-        val start = if (arr.length() > 15) arr.length() - 15 else 0
-        for (i in start until arr.length()) {
-            trimmed.put(arr.optJSONObject(i))
+    // Havola va emoji ovozda o'qilganda xalaqit beradi, shuning uchun olib tashlaymiz
+    private fun clean(s: String?): String {
+        if (s == null) return ""
+        var t = s.replace(Regex("https?://\\S+"), "havola")
+            .replace(Regex("[\\p{So}\\p{Cn}\\uFE0F\\u200D]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (t.length > MAX_PART) {
+            t = t.substring(0, MAX_PART).trimEnd() + "..."
         }
-        prefs.edit().putString(KEY_ITEMS, trimmed.toString()).apply()
+        return t
     }
 }

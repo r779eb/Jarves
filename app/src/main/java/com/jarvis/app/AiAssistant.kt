@@ -14,6 +14,15 @@ object AiAssistant {
     private const val PREFS_NAME = "jarvis_prefs"
     private const val KEY_API = "ai_api_key"
 
+    // AI telefonni boshqara olmaydi. Amal so'ralsa o'rgatmasdan, qisqa javob beradi.
+    private const val SYSTEM_PROMPT =
+        "Sen Jarvis ovozli yordamchisisan. Faqat o'zbek tilida, bitta qisqa gap bilan javob ber (20 so'zdan oshmasin). " +
+            "Foydalanuvchi gapi ovozdan matnga o'tkazilgan, xato bo'lishi mumkin, ma'nosini taxmin qil. " +
+            "Sen telefonni boshqara olmaysan. Agar foydalanuvchi telefonda biror amalni so'rasa " +
+            "(ilova ochish, bildirishnoma o'qish, qo'ng'iroq qilish, sozlamani o'zgartirish va hokazo), " +
+            "HECH QACHON uni qanday qilishni o'rgatma va tushuntirma. Faqat shunday de: Buni tushunmadim, boshqacha ayting. " +
+            "Ro'yxat, belgi, emoji va izoh ishlatma."
+
     fun saveApiKey(context: Context, key: String) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
@@ -71,7 +80,7 @@ object AiAssistant {
             put("messages", JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
-                    put("content", "Sen Jarvis telefon yordamchisisan. Foydalanuvchi so'zida xato yoki noto'g'ri talaffuz bo'lsa ham nima demoqchi ekanini tushun va o'zbek tilida 1-2 gap bilan qisqa, aniq javob ber.")
+                    put("content", SYSTEM_PROMPT)
                 })
                 put(JSONObject().apply {
                     put("role", "user")
@@ -137,7 +146,7 @@ object AiAssistant {
                 put(JSONObject().apply {
                     put("parts", JSONArray().apply {
                         put(JSONObject().apply {
-                            put("text", "Sen Jarvis telefon yordamchisisan. O'zbek tilida 1-2 gap bilan qisqa javob ber: $question")
+                            put("text", SYSTEM_PROMPT + "\n\nFoydalanuvchi gapi: " + question)
                         })
                     })
                 })

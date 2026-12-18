@@ -55,8 +55,22 @@ object CommandRunner {
     fun run(context: Context, command: String): String {
         val text = UzTranslit.normalizeApostrophes(command).lowercase(Locale.ROOT).trim()
 
+        // Bildirishnomalarni o'qib berish (o'rgatmasdan, to'g'ridan-to'g'ri o'qiydi)
+        val mentionsNotification = text.contains("bildirish") || text.contains("bildirgi") ||
+            text.contains("xabarnoma") || text.contains("уведомл") || text.contains("билдириш") ||
+            text.contains("uvedomlen")
+        val mentionsRead = text.contains("o'qi") || text.contains("oqi") || text.contains("ayt") ||
+            text.contains("eshit") || text.contains("ko'rsat")
+        val mentionsMessages = text.contains("xabar") && !text.contains("yoz") && !text.contains("yubor")
+        val wantsToClear = text.contains("o'chir") || text.contains("ochir") ||
+            text.contains("tozala") || text.contains("yop")
+        if ((mentionsNotification && !wantsToClear) || (mentionsMessages && mentionsRead)) {
+            return JarvisNotificationService.readCurrent(context)
+        }
+
         if (text.contains("videoni to'xtat") || text.contains("videoni toxtat") ||
-            text.contains("pauza") || text == "to'xtat" || text == "toxtat"
+            text.contains("pauza") || text == "to'xtat" || text == "toxtat" ||
+            text == "to'xta" || text == "toxta"
         ) {
             sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
             return ""

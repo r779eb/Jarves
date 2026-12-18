@@ -71,6 +71,13 @@ class MainActivity : Activity() {
             }
         }
 
+        val btnNotif = Button(this).apply {
+            text = "4. Bildirishnomalarni o'qishga ruxsat"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        }
+
         val micLabel = TextView(this).apply {
             val current = prefs.getInt("mic_threshold", 1400)
             text = "\nMikrofon sezgirligi: $current (past = sezgirroq)"
@@ -129,6 +136,7 @@ class MainActivity : Activity() {
         root.addView(btnPerm)
         root.addView(btnAccess)
         root.addView(btnStart)
+        root.addView(btnNotif)
         root.addView(micLabel)
         root.addView(micRow)
         root.addView(apiLabel)
