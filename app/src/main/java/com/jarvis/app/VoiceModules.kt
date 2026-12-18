@@ -14,12 +14,88 @@ object VoiceModules {
     private const val CONFIRM_TTL_MS = 60_000L
     private const val ACT_CLEAR_MEMORY = "xotirani tozalash"
     private const val ACT_EMERGENCY_CALL = "favqulodda qo'ng'iroq"
+    private const val QUERY_TTL_MS = 25_000L
+
+    // Jarvis "nimani qidiray?" deb so'raganda, keyingi gap qidiruv matni bo'ladi
+    @Volatile private var awaitingSite: SearchSite? = null
+    @Volatile private var awaitingSince = 0L
+
+    fun isAwaitingQuery(): Boolean =
+        awaitingSite != null && System.currentTimeMillis() - awaitingSince <= QUERY_TTL_MS
 
     /** Buyruq shu modullarga tegishli bo'lsa javob matnini, bo'lmasa null qaytaradi. */
     fun handle(context: Context, text: String): String? {
         val pending = UniversalActionAgent.getPending(context)
-        val intent = VoiceIntents.parse(text, pending != null) ?: return null
+        val intent = VoiceIntents.parse(text, pending != null)
+
+        // Har qanday keyingi gap qidiruv matnini kutishni tugatadi
+        val site = awaitingSite
+        awaitingSite = null
+        if (site != null && System.currentTimeMillis() - awaitingSince <= QUERY_TTL_MS &&
+            (intent == null || intent is VoiceIntent.Search)
+        ) {
+            if (VoiceSearch.isCancel(text)) return "Qidiruvni bekor qildim"
+            if (intent is VoiceIntent.Search && intent.query.isNotBlank()) {
+                return runSearch(context, intent.site, intent.query)
+            }
+            val q = VoiceSearch.cleanQuery(text, site)
+            return if (q.isBlank()) askQuery(site) else runSearch(context, site, q)
+        }
+
+        if (intent == null) return null
         return execute(context, intent, pending)
+    }
+
+    /** AI "AMAL youtube: ..." qatorini qaytarsa, amalni bajaradi. Oddiy javob bo'lsa null qaytaradi. */
+    fun handleAiAnswer(context: Context, answer: String): String? {
+        if (!AiActions.looksLikeAction(answer)) return null
+        return when (val action = AiActions.parse(answer)) {
+            is AiAction.Search -> runSearch(context, action.site, action.query)
+            is AiAction.OpenApp -> {
+                val r = CommandRunner.run(context, action.name.lowercase(Locale.ROOT) + " och")
+                if (r == CommandRunner.NEEDS_AI || r.isBlank()) "${action.name} ilovasini topolmadim" else r
+            }
+            null -> "Yana bir marta aniqroq ayting"
+        }
+    }
+
+    private fun askQuery(site: SearchSite): String {
+        awaitingSite = site
+        awaitingSince = System.currentTimeMillis()
+        return when (site) {
+            SearchSite.YOUTUBE -> "YouTube'da nimani qidiray?"
+            SearchSite.MAPS -> "Xaritada nimani qidiray?"
+            SearchSite.WEB -> "Nimani qidiray?"
+        }
+    }
+
+    private fun runSearch(context: Context, site: SearchSite, query: String): String {
+        val q = query.trim().take(100)
+        val enc = Uri.encode(q)
+        val url: String
+        val pkg: String?
+        val said: String
+        when (site) {
+            SearchSite.YOUTUBE -> {
+                url = "https://www.youtube.com/results?search_query=$enc"
+                pkg = "com.google.android.youtube"
+                said = "YouTube'da qidiryapman: ${q.take(50)}"
+            }
+            SearchSite.MAPS -> {
+                url = "https://www.google.com/maps/search/?api=1&query=$enc"
+                pkg = "com.google.android.apps.maps"
+                said = "Xaritada qidiryapman: ${q.take(50)}"
+            }
+            SearchSite.WEB -> {
+                url = "https://www.google.com/search?q=$enc"
+                pkg = null
+                said = "Qidiryapman: ${q.take(50)}"
+            }
+        }
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        // Avval kerakli ilovada, bo'lmasa brauzerda ochamiz
+        if (pkg != null && CommandRunner.startIntentSafely(context, Intent(view).setPackage(pkg))) return said
+        return if (CommandRunner.startIntentSafely(context, Intent(view))) said else "Qidiruvni ochib bo'lmadi"
     }
 
     private fun execute(context: Context, intent: VoiceIntent, pending: ActionAuditEntry?): String {
@@ -42,6 +118,8 @@ object VoiceModules {
             is VoiceIntent.Income -> addMoney(context, intent.amount, intent.title, true)
             is VoiceIntent.FinanceReport -> PersonalFinancialIntelligence.buildReport(context)
             is VoiceIntent.Status -> status(context, pending)
+            is VoiceIntent.Search ->
+                if (intent.query.isBlank()) askQuery(intent.site) else runSearch(context, intent.site, intent.query)
             is VoiceIntent.Confirm -> confirm(context, pending)
             is VoiceIntent.Cancel -> UniversalActionAgent.cancelPending(context)
         }

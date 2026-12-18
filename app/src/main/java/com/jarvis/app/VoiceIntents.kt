@@ -20,6 +20,7 @@ sealed class VoiceIntent {
     data class Income(val amount: Long?, val title: String) : VoiceIntent()
     object FinanceReport : VoiceIntent()
     object Status : VoiceIntent()
+    data class Search(val site: SearchSite, val query: String) : VoiceIntent()
     object Confirm : VoiceIntent()
     object Cancel : VoiceIntent()
 }
@@ -197,6 +198,9 @@ object VoiceIntents {
             val p = UzNumbers.extract(t)
             return VoiceIntent.Income(p?.amount, cleanTitle(p?.rest ?: t))
         }
+
+        // Qidiruv: YouTube, Google, xarita (o'zbekcha tartib: "musiqa qidir")
+        VoiceSearch.parse(t)?.let { return VoiceIntent.Search(it.site, it.query) }
 
         if (t == "holat" || t == "holati" || t.contains("tizim holati")) return VoiceIntent.Status
 

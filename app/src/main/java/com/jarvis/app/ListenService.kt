@@ -462,10 +462,13 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         "yoq", "o'chir", "ochir", "sozlama", "nastroyka",
         "bildirish", "xabarnoma", "o'qi", "oqi",
         "eslab qol", "xotira", "vazifa", "rejalarim", "bugungi reja", "favqulodda",
-        "xarajat", "daromad", "moliya", "ekranni", "ekranda", "nima muhim", "tizim holati", "tasdiq"
+        "xarajat", "daromad", "moliya", "ekranni", "ekranda", "nima muhim", "tizim holati", "tasdiq",
+        "izla", "topib ber", "yutub", "youtube", "gugl", "google", "xarita"
     )
 
     private fun isKnownCommand(lower: String): Boolean {
+        // "Nimani qidiray?" deb so'ralgan bo'lsa, keyingi har qanday gap javob hisoblanadi
+        if (VoiceModules.isAwaitingQuery()) return true
         if (knownWords.any { lower.contains(it) }) return true
         // "bekor" faqat tasdiq kutilayotgan amal bo'lganda buyruq hisoblanadi
         return lower.contains("bekor") && UniversalActionAgent.getPending(this) != null
@@ -539,8 +542,10 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                 if (failed) {
                     speak("Internet yoki AI bilan bog'lanishda xato bo'ldi")
                 } else if (answer.isNotEmpty()) {
-                    speak(shortenForSpeech(answer))
-                    updateNotification(timing(seconds) + answer)
+                    // AI "AMAL ..." qatorini yuborsa, haqiqiy amalni bajaramiz
+                    val spoken = VoiceModules.handleAiAnswer(this, answer) ?: shortenForSpeech(answer)
+                    speak(spoken)
+                    updateNotification(timing(seconds) + spoken)
                 }
             }
         }.start()

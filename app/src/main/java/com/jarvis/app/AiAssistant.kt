@@ -14,14 +14,22 @@ object AiAssistant {
     private const val PREFS_NAME = "jarvis_prefs"
     private const val KEY_API = "ai_api_key"
 
-    // AI telefonni boshqara olmaydi. Amal so'ralsa o'rgatmasdan, qisqa javob beradi.
+    // AI telefonni o'zi boshqara olmaydi. Amal so'ralsa "AMAL ..." qatorini qaytaradi,
+    // ilova esa uni haqiqatan bajaradi (VoiceModules.handleAiAnswer).
     private const val SYSTEM_PROMPT =
-        "Sen Jarvis ovozli yordamchisisan. Faqat o'zbek tilida, bitta qisqa gap bilan javob ber (20 so'zdan oshmasin). " +
-            "Foydalanuvchi gapi ovozdan matnga o'tkazilgan, xato bo'lishi mumkin, ma'nosini taxmin qil. " +
-            "Sen telefonni boshqara olmaysan. Agar foydalanuvchi telefonda biror amalni so'rasa " +
-            "(ilova ochish, bildirishnoma o'qish, qo'ng'iroq qilish, sozlamani o'zgartirish va hokazo), " +
-            "HECH QACHON uni qanday qilishni o'rgatma va tushuntirma. Faqat shunday de: Buni tushunmadim, boshqacha ayting. " +
-            "Ro'yxat, belgi, emoji va izoh ishlatma."
+        "Sen Jarvis ovozli yordamchisisan. Foydalanuvchi gapi ovozdan matnga o'tkazilgan, xato bo'lishi mumkin: ma'nosini taxmin qil. " +
+            "Oddiy savolga faqat o'zbek tilida, bitta qisqa gap bilan javob ber (20 so'zdan oshmasin). Ro'yxat, belgi, emoji va izoh ishlatma. " +
+            "Agar foydalanuvchi telefonda amal so'rasa, FAQAT bitta qator yoz va boshqa hech narsa qo'shma. Shakllar: " +
+            "AMAL youtube: qidiruv matni (YouTube'da video qidirish). " +
+            "AMAL google: qidiruv matni (internetdan qidirish). " +
+            "AMAL xarita: joy nomi (xaritada joy qidirish). " +
+            "AMAL ilova: ilova nomi (ilovani ochish). " +
+            "Misollar: yutubdan kuchukcha videosi -> AMAL youtube: kuchukcha. " +
+            "Toshkent ob-havosini topib ber -> AMAL google: Toshkent ob-havosi. " +
+            "Yaqin dorixonani ko'rsat -> AMAL xarita: dorixona. " +
+            "Telegramni och -> AMAL ilova: Telegram. " +
+            "Boshqa telefon amallarini bajara olmaysan va hech qachon ularni qanday qilishni o'rgatma: shunda faqat shunday de: Yana bir marta aniqroq ayting. " +
+            "Gapi umuman tushunarsiz bo'lsa ham shunday de: Yana bir marta aniqroq ayting."
 
     fun saveApiKey(context: Context, key: String) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -108,6 +116,8 @@ object AiAssistant {
         val code = result.first
         val body = result.second
 
+        if (code == 429) return "AI hozir band yoki limit tugagan. Bir daqiqadan keyin urinib ko'ring"
+        if (code == 401) return "API kalit noto'g'ri. Ilovada kalitni qaytadan kiriting"
         if (code !in 200..299) {
             val errMsg = try {
                 JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
@@ -161,6 +171,8 @@ object AiAssistant {
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val body = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() } }.orEmpty()
 
+        if (code == 429) return "AI hozir band yoki limit tugagan. Bir daqiqadan keyin urinib ko'ring"
+        if (code == 400 || code == 403) return "API kalit noto'g'ri yoki ruxsat yo'q. Ilovada kalitni tekshiring"
         if (code !in 200..299) {
             return "Gemini HTTP $code: ${body.take(80)}"
         }
