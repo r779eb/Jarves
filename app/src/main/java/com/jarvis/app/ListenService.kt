@@ -330,7 +330,10 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                     val text = list?.firstOrNull()?.lowercase(Locale.ROOT)?.trim().orEmpty()
                     if (text.isNotEmpty()) {
                         updateNotification(text)
+                        // Boshqa eshitilgan variantlar AI'ga yordam beradi (to'g'ri variant ko'pincha 2-3-chi bo'ladi)
+                        lastAlternatives = list.orEmpty().drop(1).map { stripWake(it.lowercase(Locale.ROOT).trim()) }
                         handleText(text)
+                        lastAlternatives = emptyList()
                     }
                     recycleRecognizerAndRestart(500L)
                 }
@@ -352,6 +355,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uz-UZ")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
             }
@@ -436,6 +440,13 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+    @Volatile private var lastAlternatives: List<String> = emptyList()
+
+    private fun stripWake(s: String): String {
+        val m = wakeRegex.find(s) ?: return s
+        return s.substring(m.range.last + 1).trim().trimStart(',', '.', '!', '?', ':', ' ').trim()
+    }
+
     // To'xtatish so'zlari: Jarvis gapirayotganda shulardan boshqa narsa bo'lmasa, darrov jim bo'ladi
     private val stopWords = setOf(
         "to'xta", "toxta", "to'xtang", "toxtang", "to'xtating", "toxtating", "to'xtat", "toxtat",
@@ -469,6 +480,8 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
     private fun isKnownCommand(lower: String): Boolean {
         // "Nimani qidiray?" deb so'ralgan bo'lsa, keyingi har qanday gap javob hisoblanadi
         if (VoiceModules.isAwaitingQuery()) return true
+        // Savol bo'lsa (nima, qancha, qanday...) AI javob beradi: "Samarqandga qancha vaqt ketadi" soatni aytib yubormasin
+        if (VoiceRouting.isQuestionForAi(lower)) return false
         if (knownWords.any { lower.contains(it) }) return true
         // "bekor" faqat tasdiq kutilayotgan amal bo'lganda buyruq hisoblanadi
         return lower.contains("bekor") && UniversalActionAgent.getPending(this) != null
@@ -515,7 +528,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
         return if (end >= 60) cut.substring(0, end + 1) else cut.substringBeforeLast(' ') + "."
     }
 
-    private fun askAiAsync(command: String) {
+    private fun askAiAsync(command: String, alternatives: List<String> = emptyList()) {
         cancelPendingAi()
         val seq = aiSeq
         aiPending = true
@@ -528,7 +541,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             var answer = ""
             var failed = false
             try {
-                answer = AiAssistant.ask(this, command)
+                answer = AiAssistant.ask(this, command, alternatives)
             } catch (_: Throwable) {
                 failed = true
             }
@@ -545,7 +558,7 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
                     // AI "AMAL ..." qatorini yuborsa, haqiqiy amalni bajaramiz
                     val spoken = VoiceModules.handleAiAnswer(this, answer) ?: shortenForSpeech(answer)
                     speak(spoken)
-                    updateNotification(timing(seconds) + spoken)
+                    updateNotification("«" + command.take(60) + "» → " + timing(seconds) + spoken)
                 }
             }
         }.start()
@@ -553,9 +566,10 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
 
     private fun runCommandAsync(command: String) {
         val lower = command.lowercase(Locale.ROOT).trim()
+        val alternatives = lastAlternatives
 
         if (!isKnownCommand(lower)) {
-            askAiAsync(command)
+            askAiAsync(command, alternatives)
             return
         }
 
@@ -566,10 +580,10 @@ class ListenService : Service(), TextToSpeech.OnInitListener {
             try {
                 val answer = CommandRunner.run(this, command)
                 if (answer == CommandRunner.NEEDS_AI) {
-                    askAiAsync(command)
+                    askAiAsync(command, alternatives)
                 } else if (answer.isNotEmpty()) {
                     speak(answer)
-                    updateNotification(timing(null) + answer)
+                    updateNotification("«" + command.take(60) + "» → " + timing(null) + answer)
                 }
             } catch (_: Throwable) {
                 speak("Buyruqni bajarishda xato bo'ldi")

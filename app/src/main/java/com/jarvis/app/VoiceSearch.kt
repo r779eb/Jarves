@@ -99,6 +99,8 @@ object VoiceSearch {
 sealed class AiAction {
     data class Search(val site: SearchSite, val query: String) : AiAction()
     data class OpenApp(val name: String) : AiAction()
+    data class PlayVideo(val index: Int) : AiAction()
+    data class Command(val text: String) : AiAction()
 }
 
 /**
@@ -107,12 +109,27 @@ sealed class AiAction {
  */
 object AiActions {
 
-    private const val KINDS = "youtube|yutub\\w*|google|gugl\\w*|internet|xarita|maps|karta|ilova"
+    private const val KINDS = "youtube|yutub\\w*|google|gugl\\w*|internet|xarita|maps|karta|ilova|video|buyruq"
 
     private val startRegex = Regex("(?im)^[\\s*_>\\-]*amal\\s*[:\\-]?\\s*(?:$KINDS)")
     private val lineRegex = Regex("(?im)^[\\s*_>\\-]*amal\\s*[:\\-]?\\s*($KINDS)\\s*[:|\\-]?\\s*(.*)$")
 
     fun looksLikeAction(answer: String): Boolean = startRegex.containsMatchIn(answer)
+
+    /**
+     * AI'ga ketadigan gap: asosiy variant va ovoz tanigichning boshqa variantlari.
+     * O'zbekchada to'g'ri variant ko'pincha birinchi emas, ikkinchi yoki uchinchi bo'ladi.
+     */
+    fun userMessage(question: String, alternatives: List<String>): String {
+        val main = question.trim()
+        val others = alternatives
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.equals(main, ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+            .take(3)
+        if (others.isEmpty()) return main
+        return main + "\nBoshqa eshitilgan variantlar: " + others.joinToString(" | ")
+    }
 
     fun parse(answer: String): AiAction? {
         val m = lineRegex.find(answer) ?: return null
@@ -124,6 +141,8 @@ object AiActions {
             kind.startsWith("gugl") || kind == "google" || kind == "internet" -> AiAction.Search(SearchSite.WEB, query)
             kind == "xarita" || kind == "maps" || kind == "karta" -> AiAction.Search(SearchSite.MAPS, query)
             kind == "ilova" -> AiAction.OpenApp(query)
+            kind == "video" -> AiAction.PlayVideo(Regex("\\d+").find(query)?.value?.toIntOrNull()?.coerceIn(1, 10) ?: 1)
+            kind == "buyruq" -> if (query.contains("amal", ignoreCase = true)) null else AiAction.Command(query.take(80))
             else -> null
         }
     }

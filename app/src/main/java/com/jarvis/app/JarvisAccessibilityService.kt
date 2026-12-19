@@ -52,6 +52,13 @@ class JarvisAccessibilityService : AccessibilityService() {
         swipe(0.5f, 0.25f, 0.5f, 0.75f)
     }
 
+    fun tap(x: Float, y: Float) {
+        val path = Path()
+        path.moveTo(x, y)
+        val stroke = GestureDescription.StrokeDescription(path, 0, 80)
+        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+    }
+
     private fun swipe(x1: Float, y1: Float, x2: Float, y2: Float) {
         val metrics = resources.displayMetrics
         val path = Path()

@@ -14,22 +14,37 @@ object AiAssistant {
     private const val PREFS_NAME = "jarvis_prefs"
     private const val KEY_API = "ai_api_key"
 
-    // AI telefonni o'zi boshqara olmaydi. Amal so'ralsa "AMAL ..." qatorini qaytaradi,
-    // ilova esa uni haqiqatan bajaradi (VoiceModules.handleAiAnswer).
-    private const val SYSTEM_PROMPT =
-        "Sen Jarvis ovozli yordamchisisan. Foydalanuvchi gapi ovozdan matnga o'tkazilgan, xato bo'lishi mumkin: ma'nosini taxmin qil. " +
-            "Oddiy savolga faqat o'zbek tilida, bitta qisqa gap bilan javob ber (20 so'zdan oshmasin). Ro'yxat, belgi, emoji va izoh ishlatma. " +
-            "Agar foydalanuvchi telefonda amal so'rasa, FAQAT bitta qator yoz va boshqa hech narsa qo'shma. Shakllar: " +
-            "AMAL youtube: qidiruv matni (YouTube'da video qidirish). " +
-            "AMAL google: qidiruv matni (internetdan qidirish). " +
-            "AMAL xarita: joy nomi (xaritada joy qidirish). " +
-            "AMAL ilova: ilova nomi (ilovani ochish). " +
-            "Misollar: yutubdan kuchukcha videosi -> AMAL youtube: kuchukcha. " +
-            "Toshkent ob-havosini topib ber -> AMAL google: Toshkent ob-havosi. " +
-            "Yaqin dorixonani ko'rsat -> AMAL xarita: dorixona. " +
-            "Telegramni och -> AMAL ilova: Telegram. " +
-            "Boshqa telefon amallarini bajara olmaysan va hech qachon ularni qanday qilishni o'rgatma: shunda faqat shunday de: Yana bir marta aniqroq ayting. " +
-            "Gapi umuman tushunarsiz bo'lsa ham shunday de: Yana bir marta aniqroq ayting."
+    // Ko'rsatma inglizcha yozilgan (modellar shunda aniqroq bajaradi), javob esa o'zbekcha.
+    // Amal so'ralsa AI "AMAL ..." qatorini qaytaradi, ilova uni haqiqatan bajaradi (VoiceModules.handleAiAnswer).
+    private val SYSTEM_PROMPT = """
+You are Jarvis, a voice assistant on the user's Android phone. The user speaks Uzbek.
+The user's speech is converted to text by a recognizer that often makes mistakes: words can be distorted, split in two, merged or missing, and numbers can appear as digits or as words. After the main sentence you may get "Boshqa eshitilgan variantlar" (other recognized versions of the same sentence). Use all versions to work out what the user really said.
+
+RULES
+1. Always work out the most likely meaning and act on it. Never say that you did not understand. Only if the text is completely meaningless, ask ONE short question in Uzbek about the single missing detail.
+2. Reply in Uzbek (Latin script, plain apostrophe), at most 25 words, no lists, no markdown, no emoji, no explanations. Your reply is read aloud.
+3. Answer questions (knowledge, maths, translation, advice) directly and correctly. Do the calculation yourself and give the exact result.
+4. If the user wants the phone to DO something, reply with exactly ONE line and nothing else, in one of these forms:
+AMAL youtube: <what to search on YouTube>
+AMAL google: <what to search on the web>
+AMAL xarita: <place to find on the map>
+AMAL ilova: <name of the app to open>
+AMAL video: <N>   (play the N-th video of the YouTube results that are on the screen now; 1 = the first)
+AMAL buyruq: <short Uzbek command>   (any other phone action, for example: ovozni baland qil, ovozni pasaytir, chiroqni yoq, chiroqni o'chir, wifi yoq, wifi o'chir, bluetooth yoq, orqaga qayt, bosh ekranga qayt, pastga, tepaga, videoni to'xtat, davom ettir, bildirishnomalarni o'qi, ekranni o'qi, budilnik 7 30, taymer 5 minut, Ali ga qo'ng'iroq qil, soat necha, zaryad necha foiz)
+5. You cannot do anything else on the phone (payments, deleting data and so on). If asked, say in Uzbek that you cannot do that yet. Never teach the user how to do phone actions by hand.
+
+EXAMPLES (user -> your reply)
+5x5 necha -> 25
+besh karra besh necha -> 25
+O'zbekiston poytaxti qayer -> Toshkent.
+sakkiz ming ga uch yuz qo'sh -> 8300
+yutubdan kuchukcha videosi -> AMAL youtube: kuchukcha
+yaqin dorixonani ko'rsat -> AMAL xarita: dorixona
+videoni boshla -> AMAL video: 1
+ikkinchisini och -> AMAL video: 2
+ovozni biroz kamaytirib yubor -> AMAL buyruq: ovozni pasaytir
+telegramni ochib ber -> AMAL ilova: Telegram
+""".trimIndent()
 
     fun saveApiKey(context: Context, key: String) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -43,13 +58,14 @@ object AiAssistant {
             .getString(KEY_API, "")?.trim() ?: ""
     }
 
-    fun ask(context: Context, question: String): String {
+    fun ask(context: Context, question: String, alternatives: List<String> = emptyList()): String {
         val apiKey = getApiKey(context)
         if (apiKey.isEmpty()) {
             return "API kalit saqlanmagan. Ilovada API kalitni kiriting va saqlang"
         }
 
-        val enrichedQuestion = DigitalMemory.buildContextPrompt(context, question)
+        val withVariants = AiActions.userMessage(question, alternatives)
+        val enrichedQuestion = DigitalMemory.buildContextPrompt(context, withVariants)
         return try {
             if (apiKey.startsWith("AIza")) {
                 askGemini(apiKey, enrichedQuestion)
@@ -79,8 +95,9 @@ object AiAssistant {
         }
 
         val payload = JSONObject().apply {
-            put("model", "openai/gpt-oss-20b")
-            put("max_tokens", if (fast) 400 else 150)
+            put("model", "openai/gpt-oss-120b")
+            put("temperature", 0.3)
+            put("max_tokens", if (fast) 500 else 800)
             if (fast) {
                 put("reasoning_effort", "low")
                 put("include_reasoning", false)
@@ -152,15 +169,20 @@ object AiAssistant {
         }
 
         val payload = JSONObject().apply {
+            put("systemInstruction", JSONObject().apply {
+                put("parts", JSONArray().apply {
+                    put(JSONObject().apply { put("text", SYSTEM_PROMPT) })
+                })
+            })
             put("contents", JSONArray().apply {
                 put(JSONObject().apply {
+                    put("role", "user")
                     put("parts", JSONArray().apply {
-                        put(JSONObject().apply {
-                            put("text", SYSTEM_PROMPT + "\n\nFoydalanuvchi gapi: " + question)
-                        })
+                        put(JSONObject().apply { put("text", question) })
                     })
                 })
             })
+            put("generationConfig", JSONObject().apply { put("temperature", 0.3) })
         }
 
         OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use {

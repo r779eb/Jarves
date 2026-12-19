@@ -55,8 +55,18 @@ object VoiceModules {
                 val r = CommandRunner.run(context, action.name.lowercase(Locale.ROOT) + " och")
                 if (r == CommandRunner.NEEDS_AI || r.isBlank()) "${action.name} ilovasini topolmadim" else r
             }
-            null -> "Yana bir marta aniqroq ayting"
+            is AiAction.PlayVideo -> YouTubeControl.playResult(context, action.index)
+            is AiAction.Command -> runAiCommand(context, action.text)
+            null -> "Bu amalni tushuna olmadim, boshqacha ayting"
         }
+    }
+
+    // AI tushunarsiz gapni oddiy buyruq ko'rinishiga keltiradi ("ovozni pasaytir"), keyin oddiy yo'l bilan bajariladi
+    private fun runAiCommand(context: Context, text: String): String {
+        val cmd = UzTranslit.normalizeApostrophes(text).lowercase(Locale.ROOT).trim()
+        if (cmd.isEmpty()) return "Buyruq bo'sh keldi"
+        val result = CommandRunner.run(context, cmd)
+        return if (result == CommandRunner.NEEDS_AI) "Bu amalni hozircha bajara olmayman" else result
     }
 
     private fun askQuery(site: SearchSite): String {
